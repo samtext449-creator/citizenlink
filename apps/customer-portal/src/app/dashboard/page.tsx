@@ -633,6 +633,7 @@ function DashboardHome({
   user: any;
 }) {
   // Live numbers for the three cards
+  const [statsLoaded, setStatsLoaded] = useState(false);
   const [statsData, setStatsData] = useState({
     activeAutomations: 0,
     linkedAccounts: 0,
@@ -649,6 +650,8 @@ function DashboardHome({
         }
       } catch (err) {
         console.error("Failed to load stats:", err);
+      } finally {
+        setStatsLoaded(true);
       }
     }
     fetchStats();
@@ -782,7 +785,9 @@ function DashboardHome({
                   <Icon size={22} />
                 </div>
 
-                {isLinkedAccounts ? (
+                {!statsLoaded ? (
+                  <span className="h-5 w-24 animate-pulse rounded bg-slate-100" />
+                ) : isLinkedAccounts ? (
                   linkedAccounts.length > 0 ? (
                     <div className="relative">
                       <button
@@ -843,9 +848,13 @@ function DashboardHome({
                 )}
               </div>
 
-              <h3 className="mt-5 text-3xl font-bold text-slate-900">
-                {stat.value}
-              </h3>
+              {statsLoaded ? (
+                <h3 className="mt-5 text-3xl font-bold text-slate-900">
+                  {stat.value}
+                </h3>
+              ) : (
+                <div className="mt-5 h-9 w-14 animate-pulse rounded bg-slate-200" />
+              )}
 
               <p className="mt-1 text-sm font-medium text-slate-700">
                 {stat.title}
