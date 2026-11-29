@@ -4,14 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
   BadgeCheck,
-  CalendarClock,
   CheckCircle2,
-  Download,
   FileCheck2,
   FileText,
   Loader2,
   Printer,
-  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   UserRound,
@@ -20,7 +17,7 @@ import {
 } from "lucide-react";
 
 // --------------------------------------------------
-// Types (Kept same as before)
+// Types
 // --------------------------------------------------
 type Obligation = {
   name: string;
@@ -134,13 +131,11 @@ function formatMoney(amount?: number | null, currency = "KES") {
 
 export default function MyTaxProfilePage({}: Props) {
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [profile, setProfile] = useState<TaxProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadProfile = useCallback(async (refresh = false) => {
-    if (refresh) setRefreshing(true);
-    else setLoading(true);
+  const loadProfile = useCallback(async () => {
+    setLoading(true);
     setError(null);
 
     try {
@@ -169,7 +164,6 @@ export default function MyTaxProfilePage({}: Props) {
       setError(err instanceof Error ? err.message : "Network error. Please try again.");
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
   }, []);
 
@@ -207,26 +201,6 @@ export default function MyTaxProfilePage({}: Props) {
             View your taxpayer information, registered tax obligations, compliance status and TaxFlow profile review.
           </p>
         </div>
-
-        {profile && (
-          <div className="flex flex-wrap gap-2 no-print">
-            <button
-              onClick={() => loadProfile(true)}
-              disabled={refreshing}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-            >
-              <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
-              Refresh
-            </button>
-            <button
-              onClick={downloadReport}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
-            >
-              <Download size={17} />
-              Download PDF Report
-            </button>
-          </div>
-        )}
       </section>
 
       {error && (
@@ -301,18 +275,12 @@ export default function MyTaxProfilePage({}: Props) {
                   <thead>
                     <tr className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                       <th className="px-4 py-3">Tax obligation</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">Effective from</th>
-                      <th className="px-4 py-3">Effective to</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {profile.obligations?.map((obligation, index) => (
                       <tr key={`${obligation.name}-${index}`} className="hover:bg-slate-50/70">
                         <td className="px-4 py-4 font-semibold text-slate-800">{obligation.name}</td>
-                        <td className="px-4 py-4"><StatusBadge status={obligation.status} /></td>
-                        <td className="px-4 py-4 text-slate-600">{formatDate(obligation.effective_from)}</td>
-                        <td className="px-4 py-4 text-slate-600">{formatDate(obligation.effective_to)}</td>
                       </tr>
                     ))}
                   </tbody>
