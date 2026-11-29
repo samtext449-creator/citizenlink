@@ -3,35 +3,7 @@
 import { Suspense, useState, useMemo, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Activity,
-  AlertCircle,
-  ArrowRight,
-  BadgeCheck,
-  Bell,
-  CheckCircle2,
-  ChevronDown,
-  CircleHelp,
-  Clock3,
-  CreditCard,
-  FileCheck2,
-  FileText,
-  FolderOpen,
-  House,
-  Link2,
-  LogOut,
-  Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Plus,
-  Settings,
-  ShieldCheck,
-  UserRound,
-  Workflow,
-  X,
-  User,
-  Filter,
-  Search,
-  TrendingUp,
+  Activity, AlertCircle, ArrowRight, BadgeCheck, Bell, CheckCircle2, ChevronDown, CircleHelp, Clock3, CreditCard, FileCheck2, FileText, FolderOpen, House, Link2, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Settings, ShieldCheck, UserRound, Workflow, X, User, Filter, Search, TrendingUp,
 } from "lucide-react";
 import MySubscriptionPage from "./MySubscription";
 import WorkflowsPage from "./Workflows";
@@ -59,9 +31,6 @@ const navigation = [
   { name: "Help & Support", icon: CircleHelp },
 ];
 
-// --------------------------------------------------
-// Sample dashboard data
-// --------------------------------------------------
 const linkedAccounts: any[] = [];
 const submissions: any[] = [];
 
@@ -89,14 +58,15 @@ function DashboardContent() {
 
   const [runTour, setRunTour] = useState(false);
   const [user, setUser] = useState<any>(null);
+  
+  // --- NEW: State for the user's subscription plan ---
+  const [userPlan, setUserPlan] = useState<string>("Free Plan");
 
-  // Set by the self-declaration page right after a successful submit
   const [justSubmitted, setJustSubmitted] = useState(false);
   useEffect(() => {
     setJustSubmitted(sessionStorage.getItem("taxflow_profile_submitted") === "1");
   }, []);
 
-  // What the server says
   const rawStatus = String(user?.profile_status ?? "incomplete").toLowerCase();
   const serverStatus: "incomplete" | "pending_approval" | "approved" =
     rawStatus === "approved"
@@ -105,13 +75,11 @@ function DashboardContent() {
       ? "pending_approval"
       : "incomplete";
 
-  // Right after a submit, show the approval message even if the server data is a moment behind
   const profileStatus =
     serverStatus === "incomplete" && justSubmitted ? "pending_approval" : serverStatus;
 
   const showProfileBanner = !!user && profileStatus !== "approved";
 
-  // Clear the flag once the server has caught up
   useEffect(() => {
     if (user && serverStatus !== "incomplete") {
       sessionStorage.removeItem("taxflow_profile_submitted");
@@ -126,7 +94,7 @@ function DashboardContent() {
 
   const currentAccount = "Individual Account";
 
-  // 1. Fetch real user data on mount & when URL changes
+  // 1. Fetch real user data and subscription on mount
   useEffect(() => {
     let isMounted = true;
 
@@ -134,21 +102,32 @@ function DashboardContent() {
       if (isMounted) setIsLoading(true);
 
       try {
+        // Fetch User
         const res = await fetch("/api/auth/me", { cache: "no-store" });
-
         if (res.status === 401) {
           router.replace("/login");
           return;
         }
-
         const data = await res.json();
-
         if (data.success && data.data && isMounted) {
           setUser(data.data);
           if (data.data.session_expires_at) {
             setExpiresAt(new Date(data.data.session_expires_at).getTime());
           }
         }
+
+        // Fetch Subscription Plan
+        const subRes = await fetch("/api/taxflow/subscription", { cache: "no-store" });
+        if (subRes.ok) {
+          const subData = await subRes.json();
+          if (subData.success && subData.currentSubscription) {
+            setUserPlan(subData.currentSubscription.subscription_plans.name);
+          } else {
+             // Fallback if no subscription is found
+             setUserPlan("Free Plan");
+          }
+        }
+
       } catch (error) {
         console.error("Failed to fetch user session:", error);
       } finally {
@@ -248,9 +227,6 @@ function DashboardContent() {
     "User";
   const userInitial = displayName.charAt(0).toUpperCase();
   const userEmail = user?.email || "user@example.com";
-  const userIdString = user?.merchant_id
-    ? `ID: ${user.merchant_id}`
-    : currentAccount;
 
   return (
     <div className="min-h-screen bg-[#F7F9F8] text-slate-800">
@@ -507,7 +483,7 @@ function DashboardContent() {
               )}
             </div>
 
-            {/* Profile (TOUR HOOK) */}
+            {/* Profile Menu */}
             <div className="relative" data-tour="profile-menu">
               <button
                 onClick={() => {
@@ -524,8 +500,9 @@ function DashboardContent() {
                   <p className="text-sm font-semibold text-slate-800 truncate max-w-[120px]">
                     {displayName}
                   </p>
+                  {/* --- REPLACED ID WITH PLAN HERE --- */}
                   <p className="text-[11px] text-slate-400 truncate max-w-[120px]">
-                    {userIdString}
+                    {userPlan}
                   </p>
                 </div>
 
@@ -608,7 +585,6 @@ function DashboardContent() {
         </footer>
       </div>
 
-      {/* Solara AI Agent (TOUR HOOK) */}
       {!isLoading && activePage !== "Workflows" && (
         <div data-tour="solara">
           <SolaraAgent
