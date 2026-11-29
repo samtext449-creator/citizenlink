@@ -62,33 +62,6 @@ const navigation = [
 // --------------------------------------------------
 // Sample dashboard data
 // --------------------------------------------------
-const stats = [
-  {
-    title: "Active Automations",
-    value: "00",
-    description: "Tax processes set up with TaxFlow",
-    icon: Workflow,
-    color: "bg-blue-50 text-blue-700",
-    trend: "No changes this month",
-  },
-  {
-    title: "KRA Linked Accounts",
-    value: "00",
-    description: "Connected accounts",
-    icon: Link2,
-    color: "bg-indigo-50 text-indigo-700",
-    trend: "No accounts linked",
-  },
-  {
-    title: "Submissions",
-    value: "00",
-    description: "Total submitted applications",
-    icon: FileCheck2,
-    color: "bg-violet-50 text-violet-700",
-    trend: "0% this month",
-  },
-];
-
 const linkedAccounts: any[] = [];
 const submissions: any[] = [];
 
@@ -659,6 +632,57 @@ function DashboardHome({
   onNavigate: (page: string) => void;
   user: any;
 }) {
+  // Live numbers for the three cards
+  const [statsData, setStatsData] = useState({
+    activeAutomations: 0,
+    linkedAccounts: 0,
+    submissions: 0,
+  });
+
+  useEffect(() => {
+    async function fetchStats() {
+      try {
+        const res = await fetch("/api/taxflow/stats", { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && data.stats) setStatsData(data.stats);
+        }
+      } catch (err) {
+        console.error("Failed to load stats:", err);
+      }
+    }
+    fetchStats();
+  }, []);
+
+  const pad = (n: number) => String(n).padStart(2, "0");
+
+  const statCards = [
+    {
+      title: "Active Automations",
+      value: pad(statsData.activeAutomations),
+      description: "Tax processes set up with TaxFlow",
+      icon: Workflow,
+      color: "bg-blue-50 text-blue-700",
+      trend: "No changes this month",
+    },
+    {
+      title: "KRA Linked Accounts",
+      value: pad(statsData.linkedAccounts),
+      description: "Connected accounts",
+      icon: Link2,
+      color: "bg-indigo-50 text-indigo-700",
+      trend: `${statsData.linkedAccounts} ${statsData.linkedAccounts === 1 ? "account" : "accounts"} linked`,
+    },
+    {
+      title: "Submissions",
+      value: pad(statsData.submissions),
+      description: "Total submitted applications",
+      icon: FileCheck2,
+      color: "bg-violet-50 text-violet-700",
+      trend: "0% this month",
+    },
+  ];
+
   const [openAccountCard, setOpenAccountCard] = useState(false);
   const [selectedAccount, setSelectedAccount] = useState(
     linkedAccounts[0] || { name: "No Account", pin: "" }
@@ -743,7 +767,7 @@ function DashboardHome({
       </section>
 
       <section data-tour="stats" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {stats.map((stat) => {
+        {statCards.map((stat) => {
           const Icon = stat.icon;
           const isLinkedAccounts = stat.title === "KRA Linked Accounts";
 
@@ -808,7 +832,7 @@ function DashboardHome({
                       onClick={() => onNavigate("Linked Accounts")}
                       className="flex items-center gap-1 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-slate-100"
                     >
-                      <Plus size={12} /> Link Account
+                      {statsData.linkedAccounts > 0 ? "View accounts" : (<><Plus size={12} /> Link Account</>)}
                     </button>
                   )
                 ) : (

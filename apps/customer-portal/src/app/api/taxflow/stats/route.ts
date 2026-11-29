@@ -1,0 +1,74 @@
+// src/app/api/taxflow/stats/route.ts
+import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
+import { createClient } from '@supabase/supabase-js';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export async function GET() {
+  try {
+    const supabaseUrl = process.env.SUPABASE_URL;
+    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const backendUrl = process.env.AUTH_ENGINE_URL;
+
+    if (!supabaseUrl || !supabaseKey || !backendUrl) {
+      return NextResponse.json({ success: false }, { status: 500 });
+    }
+
+    const sessionCookie = cookies().get('xeco_session')?.value;
+    if (!sessionCookie) {
+      return NextResponse.json({ success: false }, { status: 401 });
+    }
+
+    // Ask the auth backend who this is. It verifies the session properly,
+    // so we never trust an unverified token with a service-role database key.
+    const meRes = await fetch(`${backendUrl}/v1/auth/taxflow/me`, {
+      method: 'GET',
+      headers: { Cookie: `xeco_session=${sessionCookie}` },
+      cache: 'no-store',
+    });
+    if (!meRes.ok) {
+      return NextResponse.json({ success: false }, { status: 401 });
+    }
+
+    const me = await meRes.json();
+    const merchantId = me?.data?.merchant_id;
+    if (!merchantId) {
+      return NextResponse.json({ success: false }, { status: 401 });
+    }
+
+    // Created inside the handler so the build doesn't need the env vars
+    const supabase = createClient(supabaseUrl, supabaseKey);
+
+    // 1. Count linked KRA accounts for this user
+    const { count: linkedAccountsCount, error: linkError } = await supabase
+      .from('taxpayer_authorizations')
+      .select('id, taxpayer_profiles!inner ( user_id )', { count: 'exact', head: true })
+      .eq('authorization_status', 'granted')
+      .eq('taxpayer_profiles.user_id', merchantId);
+
+    if (linkError) {
+      console.error('Stats link count error:', linkError.message);
+    }
+
+    // 2 and 3: placeholders until the Workflows and Submissions tables exist
+    const activeAutomationsCount = 0;
+    const submissionsCount = 0;
+
+    return NextResponse.json(
+      {
+        success: true,
+        stats: {
+          linkedAccounts: linkedAccountsCount || 0,
+          activeAutomations: activeAutomationsCount,
+          submissions: submissionsCount,
+        },
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  } catch (err) {
+    console.error('Stats error:', err);
+    return NextResponse.json({ success: false }, { status: 500 });
+  }
+}
