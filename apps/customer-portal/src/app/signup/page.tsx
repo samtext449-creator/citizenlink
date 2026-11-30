@@ -53,7 +53,7 @@ export default function SignupPage() {
     setIsLoading(true)
 
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/v1/auth/register`, {
+      const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -69,7 +69,15 @@ export default function SignupPage() {
         }),
       })
 
-      const data = await res.json()
+      // Safely parse JSON or HTML error page
+      const text = await res.text()
+      let data: any = {}
+      try {
+        data = text ? JSON.parse(text) : {}
+      } catch {
+        setError(`Server error (${res.status}). Please try again.`)
+        return
+      }
 
       if (!res.ok) {
         setError(data.message || 'Registration failed. Please try again.')
@@ -79,7 +87,7 @@ export default function SignupPage() {
       // Success
       setSuccess(data.message || 'Registration successful! Please check your email to verify your account.')
       
-      // Optional: redirect after a short delay
+      // Redirect after a short delay
       setTimeout(() => {
         router.push('/login')
       }, 2500)
