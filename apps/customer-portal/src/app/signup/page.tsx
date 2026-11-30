@@ -323,7 +323,7 @@ export default function SignupPage() {
         </form>
       </div>
 
-      {/* ──────── BOTTOM LINK ──────── */}
+      {/* ──────── BOTTOMLINK ──────── */}
       <div className="mt-8 text-center">
         <p className="text-[13px] text-slate-600 font-medium">
           Already have an account?{' '}
