@@ -1,5 +1,6 @@
 
 import type { Metadata } from 'next'
+import './globals.css'
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://taxflow.co.ke'),
@@ -20,19 +21,13 @@ export const metadata: Metadata = {
     'KRA Nil Returns Automation',
     'KRA Nil Returns Online',
     'File KRA Returns Online',
-    'KRA PIN Services Kenya',
     'AI Tax Automation',
     'Tax Compliance Kenya',
     'Business Tax Automation',
   ],
 
-  alternates: {
-    canonical: '/',
-  },
-
   openGraph: {
     type: 'website',
-    url: 'https://taxflow.co.ke',
     siteName: 'TaxFlow Africa',
     title: 'TaxFlow Africa | AI Tax Automation Kenya',
     description:
@@ -56,4 +51,20 @@ export const metadata: Metadata = {
       follow: true,
     },
   },
+}
+
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  return (
+    <html lang="en">
+      <body>
+        <div className="min-h-screen bg-gray-50">
+          {children}
+        </div>
+      </body>
+    </html>
+  )
 }
