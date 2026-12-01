@@ -38,7 +38,7 @@ import { getKraErrorMessage } from '@/lib/krataxErrors'
 // 1. IMPORT THE NEW PRICING MODAL
 import PricingModal from '@/components/PricingModal'
 
-// ─── Config ─────────────
+// --- Config -------------
 const XECOFLOW_PAY_BASE = process.env.NEXT_PUBLIC_XECOFLOW_PAY_URL || 'https://xecoflow-pay.onrender.com'
 
 const TAXPAYER_TYPES = [
@@ -90,7 +90,7 @@ interface ExemptionResult {
 
 type ReprintFlowState = 'idle' | 'processing' | 'pending' | 'success' | 'error'
 
-export default function taxflowAfrica() {
+export default function Taxflow() {
   const [activeCard, setActiveCard] = useState<number | null>(null)
   const [isLoaded, setIsLoaded] = useState(false)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
@@ -154,7 +154,7 @@ export default function taxflowAfrica() {
   const [exemptionResult, setExemptionResult] = useState<ExemptionResult | null>(null)
   const [exemptionError, setExemptionError] = useState('')
 
-  // ── Turnstile State & Refs ──
+  // -- Turnstile State & Refs --
   const [pinTurnstileToken, setPinTurnstileToken] = useState<string | null>(null)
   const [verifyTurnstileToken, setVerifyTurnstileToken] = useState<string | null>(null)
   const [obligationsTurnstileToken, setObligationsTurnstileToken] = useState<string | null>(null)
@@ -173,10 +173,10 @@ export default function taxflowAfrica() {
   const certTurnstileRef = useRef<any>(null)
   const exemptionTurnstileRef = useRef<any>(null)
 
-  // ── Lookup mode: 'id' = fetch PIN (free), 'pin' = request cert (KES 25) ──
+  // -- Lookup mode: 'id' = fetch PIN (free), 'pin' = request cert (KES 25) --
   const [lookupMode, setLookupMode] = useState<'id' | 'pin'>('id')
 
-  // ── Reprint Form ──
+  // -- Reprint Form --
   const [showReprintForm, setShowReprintForm] = useState(false)
   const [reprintFullName, setReprintFullName] = useState('')
   const [reprintIdOrPin, setReprintIdOrPin] = useState('')
@@ -184,16 +184,16 @@ export default function taxflowAfrica() {
   const [reprintPaymentNo, setReprintPaymentNo] = useState('')
   const [reprintError, setReprintError] = useState('')
 
-  // ── Reprint-only form (KRA PIN mode) ──
+  // -- Reprint-only form (KRA PIN mode) --
   const [reprintOnlyEmail, setReprintOnlyEmail] = useState('')
   const [reprintOnlyPaymentNo, setReprintOnlyPaymentNo] = useState('')
   const [reprintOnlyError, setReprintOnlyError] = useState('')
   
-  // ── NEW: Delivery Method State ──
+  // -- NEW: Delivery Method State --
   const [deliveryMethod, setDeliveryMethod] = useState<'email' | 'whatsapp'>('email')
   const [reprintOnlyWhatsApp, setReprintOnlyWhatsApp] = useState('')
 
-  // ── Reprint Flow State Machine ──
+  // -- Reprint Flow State Machine --
   const [reprintFlow, setReprintFlow] = useState<ReprintFlowState>('idle')
   const [reprintPollCount, setReprintPollCount] = useState(0)
   const [reprintSuccess, setReprintSuccess] = useState<{
@@ -521,7 +521,7 @@ export default function taxflowAfrica() {
     obligationsTurnstileTokenRef.current = null
   }
 
-  // ── Handlers for Verify Certificate ──
+  // -- Handlers for Verify Certificate --
   const handleVerifyCertSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     const cleanCertNo = certNumber.trim()
@@ -588,7 +588,7 @@ export default function taxflowAfrica() {
     certTurnstileTokenRef.current = null
   }
 
-  // ── Handlers for Tax Exemption ──
+  // -- Handlers for Tax Exemption --
   const handleExemptionSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     const cleanPin = exemptionPin.trim().toUpperCase()
@@ -804,7 +804,7 @@ export default function taxflowAfrica() {
           setReprintOnlyError(failMsg)
         }
       } catch {
-        // transient network error — keep polling
+        // transient network error � keep polling
       }
     }, POLL_INTERVAL_MS)
   }
@@ -924,7 +924,7 @@ export default function taxflowAfrica() {
     setShowFindPINForm(false)
     const year = new Date().getFullYear()
     const randomNum = Math.floor(Math.random() * 1000).toString().padStart(3, '0')
-    const trackNo = `CLA-${year}-${randomNum}`
+   const trackNo = `TF-${year}-${randomNum}` // Or TAXFLOW-${year}-${randomNum}
     setTrackingNumber(trackNo)
     setSearchInput(trackNo)
     localStorage.setItem('taxflow_last_reference', trackNo)
@@ -1002,7 +1002,7 @@ export default function taxflowAfrica() {
     }, 1500)
   }
 
-  const handleDownload = () => alert('📄 Your KRA certificate is downloading...')
+  const handleDownload = () => alert('?? Your KRA certificate is downloading...')
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60)
@@ -1012,7 +1012,7 @@ export default function taxflowAfrica() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#fafafa] font-sans selection:bg-blue-100 selection:text-blue-900">
-{/* ──────── HEADER ──────── */}
+{/* -------- HEADER -------- */}
       <header className="sticky top-0 z-50 w-full bg-[#fafafa]/80 backdrop-blur-xl pt-3 sm:pt-4">
         <div className="w-full px-2 sm:px-4 lg:px-6 pb-3 sm:pb-4">
           <div className="bg-[#f3f4f6] rounded-full shadow-[0_2px_15px_-3px_rgba(0,0,0,0.07),0_10px_20px_-2px_rgba(0,0,0,0.04)] border border-slate-200/60 px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-4">
@@ -1084,7 +1084,7 @@ export default function taxflowAfrica() {
         </div>
       </header>
 
-      {/* ──────── MAIN CONTENT ──────── */}
+      {/* -------- MAIN CONTENT -------- */}
       <main className="flex-1 w-full relative">
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-4xl h-[400px] bg-blue-100/40 blur-[100px] rounded-full pointer-events-none -z-10" />
 
@@ -1248,7 +1248,7 @@ export default function taxflowAfrica() {
         </div>
       </main>
 
-      {/* ──────── FOOTER ──────── */}
+      {/* -------- FOOTER -------- */}
       <footer className="w-full bg-[#0a2540] text-slate-300 mt-auto">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <div className="flex flex-col md:flex-row items-center justify-between gap-4 text-xs">
@@ -1258,7 +1258,7 @@ export default function taxflowAfrica() {
               </span>
               <span className="text-slate-500">|</span>
               <span className="text-slate-400">
-                © {new Date().getFullYear()} Taxflow Africa. All rights reserved.
+                � {new Date().getFullYear()} Taxflow Africa. All rights reserved.
               </span>
             </div>
             
@@ -1278,18 +1278,17 @@ export default function taxflowAfrica() {
         </div>
       </footer>
 
-      {/* ════════════════ FIXED CORNER ARROW (Spotify Style) ════════════════ */}
+      {/* ---------------- FIXED CORNER ARROW (Spotify Style) ---------------- */}
       {!isSupplierDrawerOpen && (
         <div 
           onClick={() => setIsSupplierDrawerOpen(true)}
-          className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl shadow-[-4px_0_10px_rgba(0,0,0,0.1)] flex items-center justify-center cursor-pointer hover:bg-slate-50 transition-all z-40 hidden lg:flex border border-slate-200 border-r-0"
-          title="Open Supplier Services"
+className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl shadow-[-4px_0_10px_rgba(0,0,0,0.1)] items-center justify-center cursor-pointer hover:bg-slate-50 transition-all z-40 hidden lg:flex border border-slate-200 border-r-0"
         >
           <ChevronLeft className="w-5 h-5 text-slate-500" />
         </div>
       )}
 
-      {/* ════════════════ SUPPLIER DRAWER ════════════════ */}
+      {/* ---------------- SUPPLIER DRAWER ---------------- */}
       {isSupplierDrawerOpen && (
         <div className="fixed inset-0 z-[100] bg-slate-900/40 backdrop-blur-sm flex justify-end" onClick={() => setIsSupplierDrawerOpen(false)}>
           <div className="w-full max-w-sm bg-white h-full shadow-2xl flex flex-col relative" onClick={(e) => e.stopPropagation()}>
@@ -1328,7 +1327,7 @@ export default function taxflowAfrica() {
         </div>
       )}
 
-      {/* ════════════════ MODALS ════════════════ */}
+      {/* ---------------- MODALS ---------------- */}
 
       {showNearestCyberForm && (
         <ModalOverlay onClose={() => setShowNearestCyberForm(false)} size="large">
@@ -1337,7 +1336,7 @@ export default function taxflowAfrica() {
               <MapPin className="h-7 w-7 sm:h-8 sm:w-8 text-blue-600" />
             </div>
             <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Find Nearest Cyber/Print Point</h2>
-            <p className="text-sm sm:text-base text-slate-500 mt-2">Locate cybercafés or print shops near your current location</p>
+            <p className="text-sm sm:text-base text-slate-500 mt-2">Locate cybercaf�s or print shops near your current location</p>
           </div>
 
           {isLocating ? (
@@ -1367,7 +1366,7 @@ export default function taxflowAfrica() {
               </div>
 
               <div className="space-y-3">
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Nearby Cybercafés &amp; Print Points</p>
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Nearby Cybercaf�s &amp; Print Points</p>
                 {[
                   { name: 'Cyber Hub Kenya', dist: '0.3 km', address: 'Tom Mboya Street' },
                   { name: 'Digital Point Cyber', dist: '0.8 km', address: 'Moi Avenue' },
@@ -1395,7 +1394,7 @@ export default function taxflowAfrica() {
             </div>
           ) : (
             <div className="text-center py-8">
-              <p className="text-slate-500 mb-4">Click the button below to find cybercafés or print points near you.</p>
+              <p className="text-slate-500 mb-4">Click the button below to find cybercaf�s or print points near you.</p>
               <button onClick={handleFindNearestCyber} className="bg-[#0a2540] text-white px-8 py-4 rounded-xl font-semibold hover:bg-[#112d4e] transition-all text-base sm:text-lg shadow-lg">
                 Locate Me
               </button>
@@ -1455,7 +1454,7 @@ export default function taxflowAfrica() {
         </ModalOverlay>
       )}
 
-      {/* ════════════ CHECK OBLIGATIONS FORM ════════════ */}
+      {/* ------------ CHECK OBLIGATIONS FORM ------------ */}
       {showObligationsForm && (
         <ModalOverlay onClose={() => { setShowObligationsForm(false); resetObligationsForm() }} size="large">
           <div className="text-center mb-6">
@@ -1539,7 +1538,7 @@ export default function taxflowAfrica() {
                     Checking Obligations...
                   </>
                 ) : (
-                  <>Check Obligations<span className="text-lg leading-none">→</span></>
+                  <>Check Obligations<span className="text-lg leading-none">?</span></>
                 )}
               </button>
             </form>
@@ -1582,7 +1581,7 @@ export default function taxflowAfrica() {
         </ModalOverlay>
       )}
 
-      {/* ════════════ TAX EXEMPTION FORM ════════════ */}
+      {/* ------------ TAX EXEMPTION FORM ------------ */}
       {showExemptionForm && (
         <ModalOverlay onClose={() => { setShowExemptionForm(false); resetExemptionForm() }} size="large">
           <div className="text-center mb-6">
@@ -1666,7 +1665,7 @@ export default function taxflowAfrica() {
                     Checking Status...
                   </>
                 ) : (
-                  <>Check Exemption Status<span className="text-lg leading-none">→</span></>
+                  <>Check Exemption Status<span className="text-lg leading-none">?</span></>
                 )}
               </button>
             </form>
@@ -1727,7 +1726,7 @@ export default function taxflowAfrica() {
         </ModalOverlay>
       )}
 
-      {/* ════════════ VERIFY KRA CERTIFICATES AND LICENSES FORM ════════════ */}
+      {/* ------------ VERIFY KRA CERTIFICATES AND LICENSES FORM ------------ */}
       {showVerifyCertForm && (
         <ModalOverlay onClose={() => { setShowVerifyCertForm(false); resetVerifyCertForm() }} size="large">
           <div className="text-center mb-6">
@@ -1847,7 +1846,7 @@ export default function taxflowAfrica() {
                     Verifying...
                   </>
                 ) : (
-                  <>Verify {certType === 'tcc' ? 'Certificate' : 'Invoice'}<span className="text-lg leading-none">→</span></>
+                  <>Verify {certType === 'tcc' ? 'Certificate' : 'Invoice'}<span className="text-lg leading-none">?</span></>
                 )}
               </button>
             </form>
@@ -1903,7 +1902,7 @@ export default function taxflowAfrica() {
         </ModalOverlay>
       )}
 
-      {/* ════════════ VERIFY KRA PIN FORM ════════════ */}
+      {/* ------------ VERIFY KRA PIN FORM ------------ */}
       {showVerifyForm && (
         <ModalOverlay onClose={() => { setShowVerifyForm(false); resetVerifyForm() }} size="large">
           <div className="text-center mb-6">
@@ -1987,7 +1986,7 @@ export default function taxflowAfrica() {
                     Verifying PIN...
                   </>
                 ) : (
-                  <>Verify KRA PIN<span className="text-lg leading-none">→</span></>
+                  <>Verify KRA PIN<span className="text-lg leading-none">?</span></>
                 )}
               </button>
             </form>
@@ -2202,7 +2201,7 @@ export default function taxflowAfrica() {
                           Fetching your KRA PIN...
                         </>
                       ) : (
-                        <>Find My KRA PIN<span className="text-lg leading-none">→</span></>
+                        <>Find My KRA PIN<span className="text-lg leading-none">?</span></>
                       )}
                     </button>
                   </>
@@ -2366,7 +2365,7 @@ export default function taxflowAfrica() {
                   </p>
                 </div>
 
-                {/* ✅ NEW: Delivery Method Dropdown */}
+                {/* ? NEW: Delivery Method Dropdown */}
                 <div>
                   <label className="block text-sm font-semibold text-slate-800 mb-1.5">
                     Delivery Method <span className="text-red-500">*</span>
@@ -2386,7 +2385,7 @@ export default function taxflowAfrica() {
                   </div>
                 </div>
 
-                {/* ✅ NEW: Conditional Input Based on Delivery Method */}
+                {/* ? NEW: Conditional Input Based on Delivery Method */}
                 {deliveryMethod === 'email' ? (
                   <div>
                     <label className="block text-sm font-semibold text-slate-800 mb-1.5">
@@ -2462,7 +2461,7 @@ export default function taxflowAfrica() {
                   <span className="text-sm font-bold text-[#0a2540]">KES {REPRINT_FEE}.00</span>
                 </div>
 
-                {/* ✅ FIX: Pay button DISABLED for now */}
+                {/* ? FIX: Pay button DISABLED for now */}
                 <button
                   type="submit"
                   disabled
@@ -2470,7 +2469,7 @@ export default function taxflowAfrica() {
                   className="w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 bg-slate-300 text-white cursor-not-allowed opacity-70"
                 >
                   Pay KES {REPRINT_FEE} & Get Certificate
-                  <span className="text-lg leading-none">→</span>
+                  <span className="text-lg leading-none">?</span>
                 </button>
                 <p className="text-[10.5px] text-center text-amber-600 font-medium">
                   Payments are temporarily paused. Please check back soon.
@@ -2562,7 +2561,7 @@ export default function taxflowAfrica() {
         </ModalOverlay>
       )}
 
-      {/* ════════════════ PRICING MODAL ════════════════ */}
+      {/* ---------------- PRICING MODAL ---------------- */}
 <PricingModal
   isOpen={showPricingModal}
   onClose={() => setShowPricingModal(false)}
@@ -2576,7 +2575,7 @@ export default function taxflowAfrica() {
   )
 }
 
-// ════════════════ MODAL OVERLAY COMPONENT ════════════════
+// ---------------- MODAL OVERLAY COMPONENT ----------------
 function ModalOverlay({
   children,
   onClose,

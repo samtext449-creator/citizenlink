@@ -804,7 +804,7 @@ export default function Taxflow() {
           setReprintOnlyError(failMsg)
         }
       } catch {
-        // transient network error — keep polling
+        // transient network error ï¿½ keep polling
       }
     }, POLL_INTERVAL_MS)
   }
@@ -1258,7 +1258,7 @@ export default function Taxflow() {
               </span>
               <span className="text-slate-500">|</span>
               <span className="text-slate-400">
-                © {new Date().getFullYear()} Taxflow Africa. All rights reserved.
+                ï¿½ {new Date().getFullYear()} Taxflow Africa. All rights reserved.
               </span>
             </div>
             
@@ -1282,8 +1282,7 @@ export default function Taxflow() {
       {!isSupplierDrawerOpen && (
         <div 
           onClick={() => setIsSupplierDrawerOpen(true)}
-          className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl shadow-[-4px_0_10px_rgba(0,0,0,0.1)] flex items-center justify-center cursor-pointer hover:bg-slate-50 transition-all z-40 hidden lg:flex border border-slate-200 border-r-0"
-          title="Open Supplier Services"
+className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl shadow-[-4px_0_10px_rgba(0,0,0,0.1)] items-center justify-center cursor-pointer hover:bg-slate-50 transition-all z-40 hidden lg:flex border border-slate-200 border-r-0"
         >
           <ChevronLeft className="w-5 h-5 text-slate-500" />
         </div>
@@ -1337,7 +1336,7 @@ export default function Taxflow() {
               <MapPin className="h-7 w-7 sm:h-8 sm:w-8 text-blue-600" />
             </div>
             <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Find Nearest Cyber/Print Point</h2>
-            <p className="text-sm sm:text-base text-slate-500 mt-2">Locate cybercafés or print shops near your current location</p>
+            <p className="text-sm sm:text-base text-slate-500 mt-2">Locate cybercafï¿½s or print shops near your current location</p>
           </div>
 
           {isLocating ? (
@@ -1367,7 +1366,7 @@ export default function Taxflow() {
               </div>
 
               <div className="space-y-3">
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Nearby Cybercafés &amp; Print Points</p>
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Nearby Cybercafï¿½s &amp; Print Points</p>
                 {[
                   { name: 'Cyber Hub Kenya', dist: '0.3 km', address: 'Tom Mboya Street' },
                   { name: 'Digital Point Cyber', dist: '0.8 km', address: 'Moi Avenue' },
@@ -1395,7 +1394,7 @@ export default function Taxflow() {
             </div>
           ) : (
             <div className="text-center py-8">
-              <p className="text-slate-500 mb-4">Click the button below to find cybercafés or print points near you.</p>
+              <p className="text-slate-500 mb-4">Click the button below to find cybercafï¿½s or print points near you.</p>
               <button onClick={handleFindNearestCyber} className="bg-[#0a2540] text-white px-8 py-4 rounded-xl font-semibold hover:bg-[#112d4e] transition-all text-base sm:text-lg shadow-lg">
                 Locate Me
               </button>

@@ -12,16 +12,6 @@ import {
 
 // --------------------------------------------------
 // Solara AI: the agent that follows the user around Taxflow.
-//
-// - A floating button on every page opens a side panel.
-// - It knows which page the user is on and suggests things for it.
-// - It can send the user to the right page (action buttons).
-// - The conversation survives page changes, because this component
-//   lives in the dashboard shell, not inside a single page.
-//
-// Brain: askAgent() calls POST /api/agent. Until that route exists it
-// falls back to a small local helper that ONLY routes people to the
-// right page. It never invents tax answers.
 // --------------------------------------------------
 
 const INK = "#0B1B36";
@@ -29,9 +19,22 @@ const LINE = "#E2E8F0";
 const MUTED = "#64748B";
 const BORDER = "#CBD5E1";
 
+// Use environment variable for production, fallback to localhost for dev
+const API_BASE_URL = process.env.NEXT_PUBLIC_SOLARA_API_URL || "http://localhost:4100";
+
 type AgentAction = { label: string; page: string };
 type Msg = { id: number; role: "user" | "assistant"; text: string; actions?: AgentAction[] };
-type AgentReply = { text: string; actions?: AgentAction[] };
+type AgentReply = { 
+  text: string; 
+  actions?: AgentAction[];
+  agent?: string;
+  model?: string;
+};
+
+interface GuestSession {
+  sessionId: string;
+  expiresIn: number;
+}
 
 // Suggested questions that change with the page the user is on
 const PAGE_PROMPTS: Record<string, string[]> = {
@@ -47,119 +50,86 @@ const PAGE_PROMPTS: Record<string, string[]> = {
 };
 
 // --------------------------------------------------
-// Brain
+// API Functions
 // --------------------------------------------------
 
-type Intent = { keys: string[]; page: string; text: string; label: string };
-
-const INTENTS: Intent[] = [
-  {
-    keys: ["verify", "kra pin", "find my pin", "pin", "tcc", "certificate", "etims", "exempt"],
-    page: "KRA Verification",
-    text: "You can find or verify a KRA PIN, check obligations and verify certificates in KRA Verification.",
-    label: "Open KRA Verification",
-  },
-  {
-    keys: ["status", "tax card", "compliance", "obligation", "tax profile"],
-    page: "My Tax Profile",
-    text: "Your tax card and current status are in My Tax Profile.",
-    label: "Open My Tax Profile",
-  },
-  {
-    keys: ["nil", "vat", "paye", "rental", "rent", "turnover", "withholding", "corporation", "income tax", "automate", "automation", "workflow", "file", "return"],
-    page: "Workflows",
-    text: "You can set up and manage tax automations in Workflows.",
-    label: "Open Workflows",
-  },
-  {
-    keys: ["submission", "submitted", "receipt", "failed", "acknowledgement"],
-    page: "My Submissions",
-    text: "Your filings and their status are in My Submissions.",
-    label: "Open My Submissions",
-  },
-  {
-    keys: ["link", "linked", "connect account"],
-    page: "Linked Accounts",
-    text: "You can connect and manage your KRA accounts in Linked Accounts.",
-    label: "Open Linked Accounts",
-  },
-  {
-    keys: ["subscription", "billing", "renew", "price", "plan", "payment", "pay "],
-    page: "My Subscription",
-    text: "Your plan and billing are in My Subscription.",
-    label: "Open My Subscription",
-  },
-  {
-    keys: ["password", "email", "phone", "security", "my profile", "account settings"],
-    page: "Profile",
-    text: "You can update your details and security settings in Profile.",
-    label: "Open Profile",
-  },
-  {
-    keys: ["help", "support", "contact", "problem"],
-    page: "Help & Support",
-    text: "Help articles and ways to reach us are in Help & Support.",
-    label: "Open Help & Support",
-  },
-];
-
-const TAX_WORDS = ["tax", "kra", "deadline", "due", "deduct", "relief", "penalty", "itax", "filing"];
-
-// Routing only. No tax answers are made up here.
-function localReply(text: string, currentPage: string): AgentReply {
-  const q = ` ${text.toLowerCase()} `;
-
-  let best: { intent: Intent; score: number } | null = null;
-  for (const intent of INTENTS) {
-    const score = intent.keys.reduce((s, k) => (q.includes(k) ? s + 1 : s), 0);
-    if (score > 0 && (!best || score > best.score)) best = { intent, score };
+async function createGuestSession(): Promise<string> {
+  const response = await fetch(`${API_BASE_URL}/api/guest/session`, {
+    method: "POST",
+  });
+  const result = await response.json();
+  if (!response.ok || !result.success) {
+    throw new Error("Unable to create guest session");
   }
-
-  if (best) {
-    const { intent } = best;
-    const already = intent.page === currentPage;
-    return {
-      text: already
-        ? `${intent.text} You are already on that page. Detailed tax answers are coming soon.`
-        : `${intent.text} Detailed tax answers are coming soon.`,
-      actions: already ? [] : [{ label: intent.label, page: intent.page }],
-    };
-  }
-
-  if (TAX_WORDS.some((w) => q.includes(w))) {
-    return {
-      text: "Detailed answers on tax rules, deadlines and deductions are coming soon. For now I can take you to the right page in Taxflow. What are you trying to do?",
-    };
-  }
-
-  return {
-    text: "I focus on Kenyan tax and your Taxflow account, so I can't help with that. I can point you to a page, such as Workflows or KRA Verification.",
-  };
+  return result.data.sessionId;
 }
 
 async function askAgent(
-  history: { role: "user" | "assistant"; text: string }[],
-  context: { page: string }
-): Promise<AgentReply> {
+  message: string, 
+  sessionId: string
+): Promise<{ reply: AgentReply; newSessionId?: string }> {
   try {
-    // Real model, once the server route exists. Expected response:
-    // { text: string, actions?: { label: string, page: string }[] }
-    const res = await fetch("/api/agent", {
+    const response = await fetch(`${API_BASE_URL}/api/guest/chat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: history, context }),
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        sessionId,
+        message,
+      }),
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.text) return { text: data.text, actions: data.actions };
-    }
-  } catch {
-    // fall through to the local helper
-  }
 
-  await new Promise((r) => setTimeout(r, 600));
-  const last = [...history].reverse().find((m) => m.role === "user")?.text || "";
-  return localReply(last, context.page);
+    // Handle expired session (404) by creating a new one and retrying
+    if (response.status === 404) {
+      console.warn("[Solara AI] Session expired. Creating a new session...");
+      const newSessionId = await createGuestSession();
+      
+      const retryResponse = await fetch(`${API_BASE_URL}/api/guest/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: newSessionId, message }),
+      });
+      
+      const retryResult = await retryResponse.json();
+      
+      if (!retryResponse.ok || !retryResult.success) {
+        throw new Error(retryResult.error?.message || "Failed to process message after session renewal");
+      }
+
+      return {
+        reply: {
+          text: retryResult.data.message,
+          agent: retryResult.data.agent,
+          model: retryResult.data.model,
+        },
+        newSessionId,
+      };
+    }
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(
+        result.error?.message || result.message || "Solora could not process your message"
+      );
+    }
+
+    return {
+      reply: {
+        text: result.data.message,
+        agent: result.data.agent,
+        model: result.data.model,
+      },
+    };
+  } catch (error) {
+    console.error("[Solara AI] Error:", error);
+    return {
+      reply: {
+        text: "I'm having trouble connecting right now. Please check your internet connection and try again.",
+      },
+    };
+  }
 }
 
 // --------------------------------------------------
@@ -179,6 +149,8 @@ export default function SolaraAgent({
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  
   const idRef = useRef(0);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -204,24 +176,52 @@ export default function SolaraAgent({
     if (!t || pending) return;
 
     const userMsg: Msg = { id: ++idRef.current, role: "user", text: t };
-    const history = [...messages, userMsg].map((m) => ({ role: m.role, text: m.text }));
-
     setMessages((m) => [...m, userMsg]);
     setInput("");
     setPending(true);
 
-    const reply = await askAgent(history, { page: activePage });
+    try {
+      // 1. Ensure we have a session
+      let currentSessionId = sessionId;
+      if (!currentSessionId) {
+        currentSessionId = await createGuestSession();
+        setSessionId(currentSessionId);
+      }
 
-    setMessages((m) => [
-      ...m,
-      { id: ++idRef.current, role: "assistant", text: reply.text, actions: reply.actions },
-    ]);
-    setPending(false);
+      // 2. Ask the agent
+      const result = await askAgent(t, currentSessionId);
+
+      // 3. Handle if a new session was created during the request
+      if (result.newSessionId) {
+        setSessionId(result.newSessionId);
+      }
+
+      // 4. Append response
+      setMessages((m) => [
+        ...m,
+        { 
+          id: ++idRef.current, 
+          role: "assistant", 
+          text: result.reply.text, 
+          actions: result.reply.actions 
+        },
+      ]);
+    } catch (error) {
+      setMessages((m) => [
+        ...m,
+        { 
+          id: ++idRef.current, 
+          role: "assistant", 
+          text: "Sorry, something went wrong. Please try again." 
+        },
+      ]);
+    } finally {
+      setPending(false);
+    }
   }
 
   function runAction(a: AgentAction) {
     onNavigate(a.page);
-    // On phones the panel covers the page, so close it. On larger screens keep it open.
     if (typeof window !== "undefined" && window.innerWidth < 640) setOpen(false);
   }
 
@@ -243,7 +243,6 @@ export default function SolaraAgent({
 
   return (
     <>
-      {/* Backdrop on phones only */}
       <div className="fixed inset-0 z-[55] bg-black/40 sm:hidden" onClick={() => setOpen(false)} />
 
       <aside
@@ -265,7 +264,10 @@ export default function SolaraAgent({
           </div>
           <div className="flex items-center gap-1">
             <button
-              onClick={() => setMessages([])}
+              onClick={() => {
+                setMessages([]);
+                setSessionId(null); // Reset session on new chat
+              }}
               disabled={messages.length === 0}
               aria-label="New chat"
               title="New chat"
@@ -322,7 +324,7 @@ export default function SolaraAgent({
               </div>
             ) : (
               <div key={m.id}>
-                <p className="text-[14px] leading-relaxed text-slate-700">{m.text}</p>
+                <p className="text-[14px] leading-relaxed text-slate-700 whitespace-pre-wrap">{m.text}</p>
                 {m.actions && m.actions.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {m.actions.map((a) => (
