@@ -1,24 +1,41 @@
-import { MetadataRoute } from 'next'
+
+import type { MetadataRoute } from 'next'
+
+const baseUrl = 'https://taxflow.co.ke'
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = 'https://taxflow.co.ke'
-
-  // I've added the public pages from your previous screenshot.
-  // Make sure to double-check these paths match your actual routes.
   const routes = [
-    '', // Homepage
-    '/taxflow', 
-    '/download',
-    '/help',
-    '/login',
-    '/register',
-    '/privacy'
+    {
+      path: '',
+      priority: 1.0,
+      changeFrequency: 'weekly' as const,
+    },
+    {
+      path: '/taxflow',
+      priority: 0.8,
+      changeFrequency: 'monthly' as const,
+    },
+    {
+      path: '/download',
+      priority: 0.7,
+      changeFrequency: 'monthly' as const,
+    },
+    {
+      path: '/help',
+      priority: 0.7,
+      changeFrequency: 'monthly' as const,
+    },
+    {
+      path: '/privacy',
+      priority: 0.4,
+      changeFrequency: 'yearly' as const,
+    },
   ]
 
   return routes.map((route) => ({
-    url: `${baseUrl}${route}`,
-    lastModified: new Date().toISOString(),
-    changeFrequency: 'weekly',
-    priority: route === '' ? 1 : 0.8,
+    url: `${baseUrl}${route.path}`,
+    lastModified: new Date(),
+    changeFrequency: route.changeFrequency,
+    priority: route.priority,
   }))
 }
