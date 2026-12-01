@@ -179,7 +179,7 @@ export default function ReprintsPage() {
       setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
       fetchCounts();
       // ⚡ Instantly re-poll the sidebar so the alarm stops
-      window.dispatchEvent(new CustomEvent('citizenlink:refresh-counts'));
+      window.dispatchEvent(new CustomEvent('taxflow:refresh-counts'));
     } catch (err) {
       if (err instanceof AdminApiError) {
         alert(`Failed: ${err.message}`);
@@ -208,7 +208,7 @@ export default function ReprintsPage() {
       });
       setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
       fetchCounts();
-      window.dispatchEvent(new CustomEvent('citizenlink:refresh-counts'));
+      window.dispatchEvent(new CustomEvent('taxflow:refresh-counts'));
     } catch (err) {
       if (err instanceof AdminApiError) {
         alert(`Failed: ${err.message}`);

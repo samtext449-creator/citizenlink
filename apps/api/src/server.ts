@@ -1,4 +1,4 @@
-﻿import express from 'express';
+import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { prisma } from './lib/database.js';
@@ -27,7 +27,7 @@ app.get('/health', (req, res) => {
   res.json({
     status: 'OK',
     timestamp: new Date().toISOString(),
-    message: 'CitizenLink API is running'
+    message: 'taxflow API is running'
   });
 });
 
@@ -362,9 +362,9 @@ app.post('/api/payment/callback', async (req, res) => {
 // START SERVER
 // ============================================
 app.listen(PORT, () => {
-  console.log(`🚀 Server running on http://localhost:${PORT}`);
-  console.log(`📊 Health check: http://localhost:${PORT}/health`);
-  console.log(`📁 Supabase Storage: documents bucket ready`);
+  console.log(`?? Server running on http://localhost:${PORT}`);
+  console.log(`?? Health check: http://localhost:${PORT}/health`);
+  console.log(`?? Supabase Storage: documents bucket ready`);
 });
 
 export default app;

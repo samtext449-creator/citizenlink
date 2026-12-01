@@ -90,7 +90,7 @@ interface ExemptionResult {
 
 type ReprintFlowState = 'idle' | 'processing' | 'pending' | 'success' | 'error'
 
-export default function CitizenLinkAfrica() {
+export default function taxflowAfrica() {
   const [activeCard, setActiveCard] = useState<number | null>(null)
   const [isLoaded, setIsLoaded] = useState(false)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
@@ -238,13 +238,13 @@ export default function CitizenLinkAfrica() {
       setSearchInput(urlTracking)
       setTimeout(() => handleTrackRequest(urlTracking), 500)
     } else {
-      const savedTracking = localStorage.getItem('citizenlink_last_reference')
+      const savedTracking = localStorage.getItem('taxflow_last_reference')
       if (savedTracking) {
         setTrackingNumber(savedTracking)
         setSearchInput(savedTracking)
       }
     }
-    const savedCountdown = localStorage.getItem('citizenlink_countdown_state')
+    const savedCountdown = localStorage.getItem('taxflow_countdown_state')
     if (savedCountdown) {
       try {
         const state = JSON.parse(savedCountdown)
@@ -263,14 +263,14 @@ export default function CitizenLinkAfrica() {
           setIsCounting(false)
           setIsReady(true)
           setOrderStatus('Ready for Download')
-          localStorage.removeItem('citizenlink_countdown_state')
-          localStorage.setItem('citizenlink_completed_state', JSON.stringify({
+          localStorage.removeItem('taxflow_countdown_state')
+          localStorage.setItem('taxflow_completed_state', JSON.stringify({
             trackingNumber: state.trackingNumber, completed: true, timestamp: Date.now()
           }))
         }
       } catch (e) { console.error('Error restoring countdown state:', e) }
     }
-    const savedCompleted = localStorage.getItem('citizenlink_completed_state')
+    const savedCompleted = localStorage.getItem('taxflow_completed_state')
     if (savedCompleted) {
       try {
         const completedState = JSON.parse(savedCompleted)
@@ -287,12 +287,12 @@ export default function CitizenLinkAfrica() {
   }, [])
 
   useEffect(() => {
-    if (trackingNumber) localStorage.setItem('citizenlink_last_reference', trackingNumber)
+    if (trackingNumber) localStorage.setItem('taxflow_last_reference', trackingNumber)
   }, [trackingNumber])
 
   useEffect(() => {
     if (isCounting && trackingNumber && countdownStartTime) {
-      localStorage.setItem('citizenlink_countdown_state', JSON.stringify({
+      localStorage.setItem('taxflow_countdown_state', JSON.stringify({
         startTime: countdownStartTime,
         totalSeconds: TOTAL_SECONDS,
         trackingNumber,
@@ -311,8 +311,8 @@ export default function CitizenLinkAfrica() {
             setIsCounting(false)
             setIsReady(true)
             setOrderStatus('Ready for Download')
-            localStorage.removeItem('citizenlink_countdown_state')
-            localStorage.setItem('citizenlink_completed_state', JSON.stringify({
+            localStorage.removeItem('taxflow_countdown_state')
+            localStorage.setItem('taxflow_completed_state', JSON.stringify({
               trackingNumber, completed: true, timestamp: Date.now()
             }))
             return 0
@@ -927,7 +927,7 @@ export default function CitizenLinkAfrica() {
     const trackNo = `CLA-${year}-${randomNum}`
     setTrackingNumber(trackNo)
     setSearchInput(trackNo)
-    localStorage.setItem('citizenlink_last_reference', trackNo)
+    localStorage.setItem('taxflow_last_reference', trackNo)
     const url = new URL(window.location.href)
     url.searchParams.set('ref', trackNo)
     window.history.pushState({}, '', url.toString())
@@ -937,7 +937,7 @@ export default function CitizenLinkAfrica() {
     setIsReady(false)
     setOrderStatus(`Processing... ${formatTime(TOTAL_SECONDS)} remaining`)
     setIsCounting(true)
-    localStorage.setItem('citizenlink_countdown_state', JSON.stringify({
+    localStorage.setItem('taxflow_countdown_state', JSON.stringify({
       startTime, totalSeconds: TOTAL_SECONDS, trackingNumber: trackNo, isReady: false,
     }))
     setShowSuccess(true)
@@ -952,7 +952,7 @@ export default function CitizenLinkAfrica() {
     setIsSearching(true)
     setTimeout(() => {
       setIsSearching(false)
-      const savedCompleted = localStorage.getItem('citizenlink_completed_state')
+      const savedCompleted = localStorage.getItem('taxflow_completed_state')
       if (savedCompleted) {
         try {
           const completedState = JSON.parse(savedCompleted)
@@ -962,12 +962,12 @@ export default function CitizenLinkAfrica() {
             setIsCounting(false)
             setShowOrderResult(true)
             setTrackingNumber(searchTerm)
-            localStorage.setItem('citizenlink_last_reference', searchTerm)
+            localStorage.setItem('taxflow_last_reference', searchTerm)
             return
           }
         } catch (e) { console.error('Error parsing completed state:', e) }
       }
-      const savedCountdown = localStorage.getItem('citizenlink_countdown_state')
+      const savedCountdown = localStorage.getItem('taxflow_countdown_state')
       let remainingTime = 0
       let isDocReady = false
       if (savedCountdown) {
@@ -984,8 +984,8 @@ export default function CitizenLinkAfrica() {
         setOrderStatus('Ready for Download')
         setIsReady(true)
         setIsCounting(false)
-        localStorage.removeItem('citizenlink_countdown_state')
-        localStorage.setItem('citizenlink_completed_state', JSON.stringify({
+        localStorage.removeItem('taxflow_countdown_state')
+        localStorage.setItem('taxflow_completed_state', JSON.stringify({
           trackingNumber: searchTerm, completed: true, timestamp: Date.now()
         }))
       } else if (remainingTime > 0) {
@@ -998,7 +998,7 @@ export default function CitizenLinkAfrica() {
       }
       setShowOrderResult(true)
       setTrackingNumber(searchTerm)
-      localStorage.setItem('citizenlink_last_reference', searchTerm)
+      localStorage.setItem('taxflow_last_reference', searchTerm)
     }, 1500)
   }
 

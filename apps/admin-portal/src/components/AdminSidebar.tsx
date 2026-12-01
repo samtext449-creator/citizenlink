@@ -30,8 +30,8 @@ const API_BASE =
   process.env.NEXT_PUBLIC_XECOFLOW_PAY_URL ||
   'https://xecoflow-pay.onrender.com';
 
-const SOUND_MUTED_KEY = 'citizenlink_admin_sound_muted';
-const LAST_PENDING_KEY = 'citizenlink_admin_last_pending';
+const SOUND_MUTED_KEY = 'taxflow_admin_sound_muted';
+const LAST_PENDING_KEY = 'taxflow_admin_last_pending';
 
 // Poll every 2 seconds — gives near-instant feedback
 const POLL_INTERVAL_MS = 2_000;
@@ -106,7 +106,7 @@ export default function AdminSidebar() {
               nextPending > 1 ? 's' : ''
             }.`,
             {
-              tag: 'citizenlink-reprints',
+              tag: 'taxflow-reprints',
               url: '/reprints',
               requireInteraction: true,
             }
@@ -137,8 +137,8 @@ export default function AdminSidebar() {
   // ─── Listen for manual "refresh now" events ───────────────────
   useEffect(() => {
     const handler = () => fetchCount();
-    window.addEventListener('citizenlink:refresh-counts', handler);
-    return () => window.removeEventListener('citizenlink:refresh-counts', handler);
+    window.addEventListener('taxflow:refresh-counts', handler);
+    return () => window.removeEventListener('taxflow:refresh-counts', handler);
   }, [fetchCount]);
 
   // ─── Toggle sound ─────────────────────────────────────────────
@@ -186,7 +186,7 @@ export default function AdminSidebar() {
     <aside className="w-64 bg-slate-900 text-white flex-shrink-0 hidden md:flex flex-col">
       <div className="h-16 flex items-center px-6 border-b border-slate-800 justify-between">
         <span className="text-xl font-bold tracking-tight">
-          CitizenLink <span className="text-blue-400">Admin</span>
+          taxflow <span className="text-blue-400">Admin</span>
         </span>
 
         <button

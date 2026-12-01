@@ -1,8 +1,8 @@
-﻿import type { Metadata } from 'next'
+import type { Metadata } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'CitizenLink - KRA PIN Services',
+  title: 'taxflow - KRA PIN Services',
   description: 'Get your KRA PIN quickly and easily',
 }
 

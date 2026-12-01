@@ -1,4 +1,4 @@
-﻿'use client'
+'use client'
 
 import Navigation from '@/components/Navigation'
 
@@ -13,7 +13,7 @@ export default function Profile() {
         <div className="card">
           <div className="flex items-center space-x-4 mb-6 pb-6 border-b border-gray-200">
             <div className="w-20 h-20 bg-blue-100 rounded-full flex items-center justify-center text-3xl">
-              👤
+              ??
             </div>
             <div>
               <h2 className="text-xl font-semibold">Sam Test</h2>

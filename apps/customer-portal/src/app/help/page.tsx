@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState } from "react";
 import {
@@ -285,7 +285,7 @@ export default function HelpSupportPage({
                   className="inline-flex items-center gap-2 rounded-full px-7 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
                   style={{ backgroundColor: INK }}
                 >
-                  {status === "sending" ? (<><Loader2 size={16} className="animate-spin" /> Sending…</>) : "Send message"}
+                  {status === "sending" ? (<><Loader2 size={16} className="animate-spin" /> Sending�</>) : "Send message"}
                 </button>
                 <p className="mt-4 text-xs text-slate-500">We use your details only to reply to this enquiry.</p>
               </div>

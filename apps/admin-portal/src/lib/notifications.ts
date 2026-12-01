@@ -4,7 +4,7 @@
 // shows native browser notifications (works even when the tab is
 // in the background).
 
-const PERMISSION_KEY = 'citizenlink_admin_notif_asked';
+const PERMISSION_KEY = 'taxflow_admin_notif_asked';
 
 export type NotificationPermissionState = 'default' | 'granted' | 'denied' | 'unsupported';
 

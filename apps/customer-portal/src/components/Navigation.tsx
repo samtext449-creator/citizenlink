@@ -1,4 +1,4 @@
-﻿'use client'
+'use client'
 
 export default function Navigation() {
   return (
@@ -15,8 +15,8 @@ export default function Navigation() {
         alignItems: 'center'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <span style={{ fontSize: '28px' }}>🇰🇪</span>
-          <span style={{ fontSize: '24px', fontWeight: 'bold', color: '#2563eb' }}>CitizenLink</span>
+          <span style={{ fontSize: '28px' }}>????</span>
+          <span style={{ fontSize: '24px', fontWeight: 'bold', color: '#2563eb' }}>taxflow</span>
         </div>
         <div style={{ display: 'flex', gap: '16px' }}>
           <a href="/" style={{ color: '#4b5563', textDecoration: 'none' }}>Home</a>

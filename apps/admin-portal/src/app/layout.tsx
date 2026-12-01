@@ -2,7 +2,7 @@
 import './globals.css'; // Make sure this path is correct
 
 export const metadata = {
-  title: 'CitizenLink Admin',
+  title: 'taxflow Admin',
   description: 'Admin Portal for Ushuru Mashinani',
 };
 
