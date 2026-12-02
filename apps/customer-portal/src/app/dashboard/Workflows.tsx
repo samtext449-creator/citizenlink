@@ -24,6 +24,7 @@ import {
   FolderOpen,
   Home as HomeIcon,
   Landmark,
+  Loader,
   Loader2,
   Lock,
   Mail,
@@ -132,6 +133,7 @@ type Msg = {
   role: "user" | "assistant";
   text: string;
   actions?: AgentAction[];
+  seconds?: number;
 };
 
 type Thread = {
@@ -621,6 +623,52 @@ function EmptyPane({ editor }: { editor: boolean }) {
   );
 }
 
+function WorkingIndicator({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now());
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const secs = Math.max(1, Math.floor((now - since) / 1000));
+  return (
+    <div>
+      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-1.5 text-[13px]" style={{ color: MUTED }}>
+        <ChevronRight size={14} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+        <span>Working for <strong className="font-semibold" style={{ color: "#334155" }}>{secs}s</strong></span>
+      </button>
+      {open && (
+        <ul className="ml-1.5 mt-2 space-y-1 pl-3 text-[13px]" style={{ borderLeft: `2px solid ${LINE}`, color: MUTED }}>
+          <li>Sent your request to Solora AI</li>
+          <li>Waiting for the reply</li>
+        </ul>
+      )}
+      <div className="mt-3 flex items-center gap-2 text-[13px]" style={{ color: MUTED }}>
+        <span className="flex items-center gap-1">
+          {[0, 1, 2].map((i) => (
+            <span key={i} className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ backgroundColor: ACCENT, animationDelay: `${i * 0.2}s` }} />
+          ))}
+        </span>
+        Thinking…
+      </div>
+    </div>
+  );
+}
+
+function BuildingPane() {
+  return (
+    <div className="flex flex-1 items-center justify-center px-6" style={{ backgroundColor: "#FAFAFA" }}>
+      <div className="text-center">
+        <Loader size={22} className="mx-auto animate-spin" style={{ color: ACCENT }} />
+        <p className="mt-4 text-[15px] font-medium" style={{ color: INK }}>Building your workflow</p>
+        <p className="mx-auto mt-1 max-w-xs text-[13px]" style={{ color: MUTED }}>
+          The design appears here once Solora has worked out what to automate.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function RailBtn({ icon: Icon, label, onClick }: { icon: React.ElementType; label: string; onClick: () => void }) {
   return (
     <button
@@ -667,6 +715,7 @@ export default function WorkflowsPage({
   const [threads, setThreads] = useState<Thread[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [pendingIds, setPendingIds] = useState<string[]>([]);
+  const [pendingSince, setPendingSince] = useState<Record<string, number>>({});
   const [hydrated, setHydrated] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [chatInput, setChatInput] = useState("");
@@ -691,6 +740,8 @@ export default function WorkflowsPage({
   const active = threads.find((t) => t.id === activeId) ?? null;
   const pending = active ? pendingIds.includes(active.id) : false;
   const tpl = active ? detectTemplate(active.messages) : null;
+  const activeSince = active ? pendingSince[active.id] : undefined;
+  const building = !!active && pending && !active.messages.some((m) => m.role === "assistant");
 
   // Restore saved chats after refresh; start with the sidebar closed on small screens
   useEffect(() => {
@@ -746,7 +797,10 @@ export default function WorkflowsPage({
     if (!trimmed || pendingRef.current.has(threadId)) return;
 
     pendingRef.current.add(threadId);
+    const startedAt = Date.now();
+    const elapsed = () => Math.max(1, Math.round((Date.now() - startedAt) / 1000));
     setPendingIds((p) => [...p, threadId]);
+    setPendingSince((p) => ({ ...p, [threadId]: startedAt }));
     patchThread(threadId, (t) => ({
       ...t,
       messages: [...t.messages, { id: uid(), role: "user", text: trimmed }],
@@ -770,7 +824,7 @@ export default function WorkflowsPage({
         ...t,
         messages: [
           ...t.messages,
-          { id: uid(), role: "assistant", text: result.reply.text, actions: result.reply.actions },
+          { id: uid(), role: "assistant", text: result.reply.text, actions: result.reply.actions, seconds: elapsed() },
         ],
       }));
     } catch (error) {
@@ -780,12 +834,16 @@ export default function WorkflowsPage({
         ...t,
         messages: [
           ...t.messages,
-          { id: uid(), role: "assistant", text: `I'm having trouble connecting to Solora right now. ${msg} Please try again.` },
+          { id: uid(), role: "assistant", text: `I'm having trouble connecting to Solora right now. ${msg} Please try again.`, seconds: elapsed() },
         ],
       }));
     } finally {
       pendingRef.current.delete(threadId);
       setPendingIds((p) => p.filter((id) => id !== threadId));
+      setPendingSince((p) => {
+        const { [threadId]: _gone, ...rest } = p;
+        return rest;
+      });
     }
   }
 
@@ -1114,6 +1172,11 @@ export default function WorkflowsPage({
                         </div>
                       ) : (
                         <div key={m.id} className="text-[14px] leading-relaxed text-slate-800">
+                          {m.seconds && (
+                            <p className="mb-2 text-[13px]" style={{ color: MUTED }}>
+                              Worked for <strong className="font-semibold" style={{ color: "#334155" }}>{m.seconds}s</strong>
+                            </p>
+                          )}
                           <RichText text={m.text} />
                           {m.actions && m.actions.length > 0 && (
                             <div className="mt-3 flex flex-wrap gap-2">
@@ -1133,11 +1196,7 @@ export default function WorkflowsPage({
                       )
                     )}
 
-                    {pending && (
-                      <div className="flex items-center gap-2 text-[13px]" style={{ color: MUTED }}>
-                        <Loader2 size={14} className="animate-spin" /> Solora is thinking…
-                      </div>
-                    )}
+                    {pending && activeSince && <WorkingIndicator since={activeSince} />}
                     <div ref={endRef} />
                   </div>
                 </div>
@@ -1160,7 +1219,9 @@ export default function WorkflowsPage({
 
               {/* Preview / Editor column */}
               <section className={`${mobileChat ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 flex-col lg:flex`}>
-                {!tpl ? (
+                {building ? (
+                  <BuildingPane />
+                ) : !tpl ? (
                   <EmptyPane editor={pane === "editor"} />
                 ) : pane === "editor" ? (
                   <FlowCanvas tpl={tpl} />
