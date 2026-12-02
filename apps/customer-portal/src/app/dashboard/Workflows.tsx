@@ -1,42 +1,41 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
+  AlertCircle,
   ArrowRight,
   ArrowUp,
-  BellRing,
+  Bookmark,
+  Building,
   CalendarClock,
   Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock3,
-  Copy,
+  CreditCard,
   FileSpreadsheet,
   FileText,
   FolderOpen,
+  Home as HomeIcon,
   Landmark,
+  Loader2,
   Lock,
   Mail,
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Search as SearchIcon,
   Smartphone,
-  ThumbsDown,
-  ThumbsUp,
   Trash2,
+  User,
   Workflow as WorkflowIcon,
   X,
-  AlertCircle,
-  User,
-  Building,
-  Loader2,
-  CreditCard,
 } from "lucide-react";
 
 // --------------------------------------------------
-// Types and sample data
+// Types and static data
 // --------------------------------------------------
 
 type WfStatus = "active" | "draft" | "attention";
@@ -55,14 +54,14 @@ type WorkflowItem = {
 };
 
 const TEMPLATES = [
-  { id: "nil", name: "Automate Nil Returns", description: "Automate monthly nil return filing for taxpayers with no income to declare.", service: "Nil Returns", price: 200, serviceStatus: "active", schedule: "Monthly · due by the 20th", integrations: ["itax", "email"], obligation: "Nil Returns", keywords: ["nil", "no income", "zero", "monthly return"] },
-  { id: "tot", name: "Automate Turnover Tax", description: "Manage turnover tax filing for eligible small businesses.", service: "Turnover Tax", price: 300, serviceStatus: "available", schedule: "Monthly · due by the 20th", integrations: ["sheets", "itax"], obligation: "Turnover Tax", keywords: ["turnover", "tot", "sales", "small business"] },
-  { id: "paye", name: "Automate PAYE", description: "Automate PAYE returns for your employees.", service: "PAYE", price: 400, serviceStatus: "expired", schedule: "Monthly · due by the 9th", integrations: ["sheets", "itax"], obligation: "PAYE", keywords: ["paye", "payroll", "employee", "salary", "salaries"] },
-  { id: "vat", name: "Automate VAT", description: "Prepare and submit VAT returns on schedule.", service: "VAT", price: 600, serviceStatus: "available", schedule: "Monthly · due by the 20th", integrations: ["sheets", "itax"], obligation: "VAT", keywords: ["vat", "value added", "purchases"] },
-  { id: "itr", name: "Automate Income Tax", description: "File your annual Individual Income Tax return.", service: "Income Tax", price: 250, serviceStatus: "available", schedule: "Annual · due by 30 June", integrations: ["docs", "itax"], obligation: "Income Tax", keywords: ["income tax", "itr", "annual", "individual", "p9"] },
-  { id: "mri", name: "Automate Rental Income", description: "File Monthly Rental Income tax for your properties.", service: "Rental Income", price: 250, serviceStatus: "available", schedule: "Monthly · due by the 20th", integrations: ["sheets", "itax"], obligation: "Rental Income", keywords: ["rent", "rental", "mri", "landlord", "property", "tenant"] },
-  { id: "wht", name: "Automate Withholding Tax", description: "Compute and file Withholding Tax on payments to suppliers.", service: "Withholding Tax", price: 350, serviceStatus: "available", schedule: "Monthly · due by the 20th", integrations: ["sheets", "itax"], obligation: "Withholding Tax", keywords: ["withholding", "wht", "supplier", "suppliers"] },
-  { id: "cit", name: "Automate Corporation Tax", description: "Manage Corporation Tax instalments for your company.", service: "Corporation Tax", price: 700, serviceStatus: "available", schedule: "Quarterly · due on the 20th", integrations: ["sheets", "itax"], obligation: "Corporation Tax", keywords: ["corporation", "corporate", "company", "instalment", "installment", "cit"] },
+  { id: "nil", name: "Automate Nil Returns", service: "Nil Returns", price: 200, schedule: "Monthly · due by the 20th", obligation: "Nil Returns" },
+  { id: "tot", name: "Automate Turnover Tax", service: "Turnover Tax", price: 300, schedule: "Monthly · due by the 20th", obligation: "Turnover Tax" },
+  { id: "paye", name: "Automate PAYE", service: "PAYE", price: 400, schedule: "Monthly · due by the 9th", obligation: "PAYE" },
+  { id: "vat", name: "Automate VAT", service: "VAT", price: 600, schedule: "Monthly · due by the 20th", obligation: "VAT" },
+  { id: "itr", name: "Automate Income Tax", service: "Income Tax", price: 250, schedule: "Annual · due by 30 June", obligation: "Income Tax" },
+  { id: "mri", name: "Automate Rental Income", service: "Rental Income", price: 250, schedule: "Monthly · due by the 20th", obligation: "Rental Income" },
+  { id: "wht", name: "Automate Withholding Tax", service: "Withholding Tax", price: 350, schedule: "Monthly · due by the 20th", obligation: "Withholding Tax" },
+  { id: "cit", name: "Automate Corporation Tax", service: "Corporation Tax", price: 700, schedule: "Quarterly · due on the 20th", obligation: "Corporation Tax" },
 ];
 
 const INTEGRATIONS: Record<string, { label: string; icon: React.ElementType; color: string }> = {
@@ -71,12 +70,8 @@ const INTEGRATIONS: Record<string, { label: string; icon: React.ElementType; col
   docs: { label: "Documents", icon: FileText, color: "text-sky-600" },
   drive: { label: "Drive", icon: FolderOpen, color: "text-amber-600" },
   sheets: { label: "Sheets", icon: FileSpreadsheet, color: "text-green-600" },
-  mpesa: { label: "M-Pesa", icon: Smartphone, color: "text-green-700" },
-  sms: { label: "SMS", icon: MessageSquare, color: "text-indigo-600" },
-  calendar: { label: "Reminders", icon: CalendarClock, color: "text-rose-600" },
 };
 
-// Short, scannable headlines (two lines max) and a muted band colour per template
 const GALLERY = [
   { id: "g1", templateId: "nil", headline: "File monthly nil returns and email the receipt", band: "#CDDACA", integrations: ["email", "docs", "itax"] },
   { id: "g3", templateId: "tot", headline: "Work out turnover tax from your sales and file it", band: "#CBD9E3", integrations: ["sheets", "docs", "itax"] },
@@ -100,497 +95,277 @@ const PIN_FORMAT = /^[AP]\d{9}[A-Z]$/;
 const maskPin = (pin: string) => `${pin.slice(0, 3)}•••••••${pin.slice(-1)}`;
 const money = (n: number) => `KSh ${n.toLocaleString("en-KE")}`;
 
-// Palette: matches the dashboard (cool slate neutrals, white cards)
 const INK = "#0B1B36";
-const PAGE_BG = "#F8FAFC"; // set to your dashboard/layout background colour (used for the carousel edge fade)
-const LINE = "#E2E8F0"; // slate-200
-const MUTED = "#64748B"; // slate-500
-const BORDER = "#CBD5E1"; // slate-300
-
-// Rank templates against free text the person typed
-function matchTemplates(text: string) {
-  const q = text.trim().toLowerCase();
-  if (q.length < 2) return [];
-  return TEMPLATES.map((t) => {
-    let score = 0;
-    if (t.name.toLowerCase().includes(q) || t.service.toLowerCase().includes(q)) score += 3;
-    t.keywords.forEach((k) => {
-      if (q.includes(k)) score += 2;
-      else if (k.includes(q)) score += 1;
-    });
-    q.split(/\s+/).forEach((w) => {
-      if (w.length > 2 && t.keywords.some((k) => k.includes(w))) score += 1;
-    });
-    return { t, score };
-  })
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3)
-    .map((x) => x.t);
-}
-
-// --------------------------------------------------
-// Assistant chat (opens when the person submits an idea)
-// --------------------------------------------------
-
-type Reply = {
-  intro: string;
-  bullets?: string[];
-  notesTitle?: string;
-  notes?: string[];
-  outro?: string;
-  templates?: typeof TEMPLATES;
-  steps: string[];
-};
-type ChatMsg = { id: number; role: "user" | "assistant"; text: string; reply?: Reply; seconds?: number };
-
-function buildReply(text: string): Reply {
-  const matches = matchTemplates(text);
-
-  if (matches.length === 0) {
-    return {
-      intro: "I can help you automate a tax filing. Before I outline it, which tax should it handle? For example:",
-      bullets: [
-        "File monthly nil returns when you have no income to declare",
-        "Calculate VAT or turnover tax from your sales records",
-        "Prepare PAYE from a payroll sheet",
-        "File rental income or withholding tax on a schedule",
-      ],
-      outro: "Tell me the tax type, and whether you want each return reviewed before it is filed or filed automatically, and I'll outline the workflow.",
-      steps: ["Read your request", `Checked it against ${TEMPLATES.length} tax automations`, "Needed more detail to pick one"],
-    };
-  }
-
-  const top = matches[0];
-  const notes = [
-    "You verify your KRA PIN with iTax before anything is filed.",
-    "Every workflow needs your authorization to file on your behalf. Manual filing isn't supported.",
-  ];
-  if (top.serviceStatus === "expired") {
-    notes.unshift(`Your ${top.service} service has expired. Renew it before this workflow can run.`);
-  }
-
-  return {
-    intro: `I can help you automate ${top.service}. Here's what I'd set up:`,
-    bullets: [
-      `Schedule: ${top.schedule}`,
-      `Connects: ${top.integrations.map((k) => INTEGRATIONS[k].label).join(", ")}`,
-      `Needs: a KRA PIN registered for ${top.obligation}`,
-    ],
-    notesTitle: "A few notes:",
-    notes,
-    outro: "Start the setup below, or tell me what you'd like to change first.",
-    templates: matches,
-    steps: ["Read your request", `Checked it against ${TEMPLATES.length} tax automations`, `Matched it to ${top.name}`, "Prepared the setup outline"],
-  };
-}
-
-function replyToText(r: Reply) {
-  return [r.intro, ...(r.bullets ?? []).map((b) => `- ${b}`), r.notesTitle, ...(r.notes ?? []).map((n) => `- ${n}`), r.outro]
-    .filter(Boolean)
-    .join("\n");
-}
-
-function renderBullet(b: string) {
-  const i = b.indexOf(": ");
-  if (i > 0 && i < 14) return (<><strong className="font-semibold">{b.slice(0, i)}</strong>: {b.slice(i + 2)}</>);
-  return b;
-}
-
-type ChatThread = { id: number; title: string; messages: ChatMsg[] };
+const PAGE_BG = "#F8FAFC";
+const LINE = "#E2E8F0";
+const MUTED = "#64748B";
+const BORDER = "#CBD5E1";
+const ACCENT = "#0E8A63"; // green used for the headline word and send button
+const ACCENT_SOFT = "#A9D3C4"; // prompt box outline
 
 const QUICK_PROMPTS = [
-  "File monthly nil returns",
-  "Rental income tax",
-  "Calculate VAT from sales",
+  "File my monthly nil returns",
+  "Automate rental income tax",
+  "Calculate VAT from my sales",
   "Prepare PAYE from payroll",
 ];
 
-function threadTitle(text: string) {
-  const t = text.trim().replace(/\s+/g, " ");
-  return t.length > 30 ? `${t.slice(0, 30)}…` : t;
+// --------------------------------------------------
+// Solora AI backend (same logic as the TaxFlow assistant)
+// --------------------------------------------------
+
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_SOLARA_API_URL || "https://xecoflow-2gen.onrender.com"
+).replace(/\/+$/, "");
+
+const THREADS_STORAGE_KEY = "solora_workspace_threads";
+
+type AgentAction = { label: string; page: string };
+
+type Msg = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  actions?: AgentAction[];
+};
+
+type Thread = {
+  id: string;
+  title: string;
+  sessionId: string | null;
+  messages: Msg[];
+};
+
+type AgentReply = { text: string; actions?: AgentAction[]; agent?: string; model?: string };
+
+interface ApiResponse<T = any> {
+  success?: boolean;
+  message?: string;
+  error?: { message?: string; code?: string } | string;
+  data?: T;
 }
 
-function AssistantChat({
-  initialPrompt,
-  onBack,
-  onStartSetup,
+interface GuestSession {
+  sessionId: string;
+  expiresIn: number;
+}
+
+interface ChatResult {
+  reply: AgentReply;
+  newSessionId?: string;
+}
+
+async function readApiResponse<T>(response: Response): Promise<ApiResponse<T>> {
+  try {
+    return await response.json();
+  } catch {
+    throw new Error(`The backend returned an invalid response (HTTP ${response.status}).`);
+  }
+}
+
+function getErrorMessage(result: ApiResponse): string {
+  if (typeof result.error === "string") return result.error;
+  return result.error?.message || result.message || "Solora could not process your request.";
+}
+
+async function createGuestSession(): Promise<GuestSession> {
+  const response = await fetch(`${API_BASE_URL}/api/guest/session`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ clientId: "solora-web", userAgent: "browser" }),
+  });
+  const result = await readApiResponse<GuestSession>(response);
+  if (!response.ok || !result.success || !result.data?.sessionId) {
+    throw new Error(getErrorMessage(result));
+  }
+  return result.data;
+}
+
+async function sendChatMessage(message: string, sessionId: string): Promise<AgentReply> {
+  const response = await fetch(`${API_BASE_URL}/api/guest/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ sessionId, message }),
+  });
+
+  const result = await readApiResponse<{
+    sessionId?: string;
+    message?: string;
+    agent?: string;
+    model?: string;
+    provider?: string;
+    actions?: AgentAction[];
+  }>(response);
+
+  if (!response.ok || !result.success) {
+    const error = new Error(getErrorMessage(result));
+    (error as Error & { status?: number }).status = response.status;
+    throw error;
+  }
+  if (!result.data?.message) {
+    throw new Error("Solora returned a successful response without a message.");
+  }
+  return {
+    text: result.data.message,
+    agent: result.data.agent,
+    model: result.data.model,
+    actions: result.data.actions,
+  };
+}
+
+// Retries once with a fresh session if the old one expired (404)
+async function askAgent(message: string, sessionId: string): Promise<ChatResult> {
+  try {
+    return { reply: await sendChatMessage(message, sessionId) };
+  } catch (error) {
+    const status = (error as Error & { status?: number }).status;
+    if (status !== 404) throw error;
+    console.warn("[Solora] Guest session expired. Creating a replacement session.");
+    const newSession = await createGuestSession();
+    const reply = await sendChatMessage(message, newSession.sessionId);
+    return { reply, newSessionId: newSession.sessionId };
+  }
+}
+
+const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+function threadTitle(text: string) {
+  const t = text.trim().replace(/\s+/g, " ");
+  return t.length > 32 ? `${t.slice(0, 32)}…` : t;
+}
+
+// --------------------------------------------------
+// Prompt box (used on Home and inside a chat)
+// --------------------------------------------------
+
+function PromptBox({
+  value,
+  onChange,
+  onSubmit,
+  disabled,
+  placeholder,
+  rows = 3,
+  inputRef,
 }: {
-  initialPrompt: string;
-  onBack: () => void;
-  onStartSetup: (templateId: string) => void;
+  value: string;
+  onChange: (v: string) => void;
+  onSubmit: () => void;
+  disabled?: boolean;
+  placeholder: string;
+  rows?: number;
+  inputRef?: React.RefObject<HTMLTextAreaElement>;
 }) {
-  const [threads, setThreads] = useState<ChatThread[]>([{ id: 1, title: "New chat", messages: [] }]);
-  const [activeId, setActiveId] = useState(1);
-  const [pendingIds, setPendingIds] = useState<number[]>([]);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [input, setInput] = useState("");
-  const [open, setOpen] = useState<Record<number, boolean>>({});
-  const [vote, setVote] = useState<Record<number, "up" | "down" | null>>({});
-  const [copied, setCopied] = useState<number | null>(null);
-  const idRef = useRef(0);
-  const threadRef = useRef(1);
-  const started = useRef(false);
-  const endRef = useRef<HTMLDivElement>(null);
-
-  const active = threads.find((t) => t.id === activeId) ?? threads[0];
-  const messages = active.messages;
-  const pending = pendingIds.includes(active.id);
-
-  function send(text: string, threadId: number = active.id) {
-    const t = text.trim();
-    if (!t) return;
-    const uid = ++idRef.current;
-
-    setThreads((ts) =>
-      ts.map((th) =>
-        th.id === threadId
-          ? {
-              ...th,
-              title: th.messages.length === 0 ? threadTitle(t) : th.title,
-              messages: [...th.messages, { id: uid, role: "user", text: t }],
-            }
-          : th
-      )
-    );
-    setPendingIds((p) => [...p, threadId]);
-
-    const seconds = 2 + Math.floor(Math.random() * 3);
-    setTimeout(() => {
-      const reply = buildReply(t);
-      const aid = ++idRef.current;
-      setThreads((ts) =>
-        ts.map((th) =>
-          th.id === threadId
-            ? { ...th, messages: [...th.messages, { id: aid, role: "assistant", text: replyToText(reply), reply, seconds }] }
-            : th
-        )
-      );
-      setPendingIds((p) => p.filter((id) => id !== threadId));
-    }, seconds * 1000);
-  }
-
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    send(initialPrompt, 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [threads, activeId, pendingIds]);
-
-  function newChat() {
-    // Reuse an empty chat instead of piling up blank ones
-    const empty = threads.find((t) => t.messages.length === 0);
-    if (empty) {
-      setActiveId(empty.id);
-    } else {
-      const id = ++threadRef.current;
-      setThreads((ts) => [{ id, title: "New chat", messages: [] }, ...ts]);
-      setActiveId(id);
-    }
-    setInput("");
-  }
-
-  function deleteThread(id: number) {
-    const rest = threads.filter((t) => t.id !== id);
-    if (rest.length === 0) {
-      const nid = ++threadRef.current;
-      setThreads([{ id: nid, title: "New chat", messages: [] }]);
-      setActiveId(nid);
-    } else {
-      setThreads(rest);
-      if (id === activeId) setActiveId(rest[0].id);
-    }
-  }
-
-  function copy(m: ChatMsg) {
-    try { navigator.clipboard?.writeText(m.text); } catch {}
-    setCopied(m.id);
-    setTimeout(() => setCopied(null), 1500);
-  }
-
-  function submitInput() {
-    if (!pending && input.trim()) {
-      send(input);
-      setInput("");
-    }
-  }
-
   return (
-    <div className="flex min-h-[calc(100vh-7rem)] rounded-2xl">
-      {/* ---------------- Light sidebar ---------------- */}
-      {sidebarOpen && (
-        <aside
-          className="sticky top-28 hidden max-h-[calc(100vh-8rem)] w-[250px] shrink-0 flex-col self-start overflow-hidden rounded-l-2xl md:flex"
-          style={{ backgroundColor: "#F1F5F9", borderRight: `1px solid ${LINE}` }}
+    <div
+      className="rounded-2xl bg-[#FCFCFC] transition-colors focus-within:border-[#0E8A63]"
+      style={{ border: `2px solid ${ACCENT_SOFT}` }}
+    >
+      <textarea
+        ref={inputRef}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            onSubmit();
+          }
+        }}
+        rows={rows}
+        placeholder={placeholder}
+        className="block w-full resize-none bg-transparent px-4 pt-3.5 text-[15px] text-slate-800 outline-none placeholder:text-[#94A3B8]"
+      />
+      <div className="flex justify-end px-3 pb-3">
+        <button
+          onClick={onSubmit}
+          disabled={disabled || !value.trim()}
+          aria-label="Send"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          style={{ backgroundColor: ACCENT }}
         >
-          <div className="p-3">
-            <button
-              onClick={newChat}
-              className="flex w-full items-center gap-2 rounded-md bg-white px-3 py-2.5 text-sm font-semibold transition hover:bg-[#F8FAFC]"
-              style={{ border: `1px solid ${BORDER}`, color: INK }}
-            >
-              <Plus size={16} /> New chat
-            </button>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-            <p className="px-2 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wider" style={{ color: MUTED }}>
-              Recent
-            </p>
-
-            <ul className="space-y-0.5">
-              {threads.map((th) => {
-                const isActive = th.id === active.id;
-                return (
-                  <li key={th.id} className="group relative">
-                    <button
-                      onClick={() => setActiveId(th.id)}
-                      className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 pr-8 text-left text-[13px] transition ${
-                        isActive ? "bg-white font-semibold shadow-[0_1px_2px_rgba(11,27,54,0.06)]" : "hover:bg-[#E2E8F0]"
-                      }`}
-                      style={{ color: INK }}
-                    >
-                      <MessageSquare size={14} className="shrink-0" style={{ color: MUTED }} />
-                      <span className="truncate">{th.title}</span>
-                    </button>
-                    <button
-                      onClick={() => deleteThread(th.id)}
-                      aria-label={`Delete ${th.title}`}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 opacity-0 transition hover:bg-[#CBD5E1] group-hover:opacity-100 focus:opacity-100"
-                      style={{ color: MUTED }}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-
-            <p className="px-2 pb-2 pt-6 text-[11px] font-bold uppercase tracking-wider" style={{ color: MUTED }}>
-              Try asking
-            </p>
-            <div className="space-y-1">
-              {QUICK_PROMPTS.map((q) => (
-                <button
-                  key={q}
-                  onClick={() => !pending && send(q)}
-                  disabled={pending}
-                  className="block w-full rounded-md px-2.5 py-1.5 text-left text-[13px] transition hover:bg-[#E2E8F0] disabled:opacity-50"
-                  style={{ color: MUTED }}
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
-          </div>
-        </aside>
-      )}
-
-      {/* ---------------- Chat column ---------------- */}
-      <div className="mx-auto flex min-w-0 max-w-[790px] flex-1 flex-col px-4 pb-4">
-        {/* Breadcrumb */}
-        <nav className="flex items-center gap-2 pt-1 text-sm" style={{ color: INK }}>
-          <button
-            onClick={() => setSidebarOpen((o) => !o)}
-            aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-            className="hidden rounded p-1 transition hover:bg-[#E2E8F0] md:inline-flex"
-            style={{ color: MUTED }}
-          >
-            {sidebarOpen ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
-          </button>
-          <button onClick={onBack} className="font-medium underline underline-offset-2">Home</button>
-          <ChevronRight size={16} style={{ color: MUTED }} />
-          <span className="font-semibold">Build with Solara AI</span>
-          <button
-            onClick={newChat}
-            className="ml-auto inline-flex items-center gap-1 rounded px-2 py-1 text-[13px] font-semibold md:hidden"
-            style={{ border: `1px solid ${BORDER}` }}
-          >
-            <Plus size={14} /> New
-          </button>
-        </nav>
-
-        {/* Header */}
-        <div className="mt-4 flex items-center gap-2 pb-3" style={{ borderBottom: `1px solid ${LINE}` }}>
-          <span className="flex h-5 w-5 items-center justify-center rounded" style={{ backgroundColor: INK }}>
-            <WorkflowIcon size={12} className="text-white" />
-          </span>
-          <span className="text-sm font-semibold" style={{ color: INK }}>Solara AI</span>
-        </div>
-
-        {/* Conversation */}
-        <div className="flex-1 space-y-8 px-1 pt-6">
-          {messages.length === 0 && !pending && (
-            <div className="py-10 text-center">
-              <h2 className="text-xl font-medium" style={{ color: INK }}>What are we automating?</h2>
-              <p className="mt-2 text-sm" style={{ color: MUTED }}>Pick an idea or describe your own below.</p>
-              <div className="mt-5 flex flex-wrap justify-center gap-2">
-                {QUICK_PROMPTS.map((q) => (
-                  <button
-                    key={q}
-                    onClick={() => send(q)}
-                    className="rounded-full bg-white px-4 py-2 text-[13px] font-medium transition hover:bg-[#F1F5F9]"
-                    style={{ border: `1px solid ${BORDER}`, color: INK }}
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {messages.map((m) =>
-            m.role === "user" ? (
-              <div key={m.id} className="flex justify-end">
-                <div className="max-w-[80%] rounded-md px-4 py-2.5 text-[15px]" style={{ backgroundColor: "#F1F5F9", border: `1px solid ${LINE}`, color: INK }}>
-                  {m.text}
-                </div>
-              </div>
-            ) : (
-              <div key={m.id}>
-                <button
-                  onClick={() => setOpen((o) => ({ ...o, [m.id]: !o[m.id] }))}
-                  className="flex items-center gap-1 text-[13px]"
-                  style={{ color: MUTED }}
-                >
-                  Worked for <strong className="font-semibold">{m.seconds} seconds</strong>
-                  <ChevronRight size={14} className={`transition-transform ${open[m.id] ? "rotate-90" : ""}`} />
-                </button>
-                {open[m.id] && (
-                  <ul className="ml-1 mt-2 space-y-1 pl-3 text-[13px]" style={{ borderLeft: `2px solid ${LINE}`, color: MUTED }}>
-                    {m.reply!.steps.map((st) => (<li key={st}>{st}</li>))}
-                  </ul>
-                )}
-
-                <div className="mt-6 text-[15px] leading-relaxed" style={{ color: "#2A2F3A" }}>
-                  <p>{m.reply!.intro}</p>
-                  {m.reply!.bullets && (
-                    <ul className="mt-3 list-disc space-y-1.5 pl-5 marker:text-[#2A2F3A]">
-                      {m.reply!.bullets.map((b) => (<li key={b}>{renderBullet(b)}</li>))}
-                    </ul>
-                  )}
-                  {m.reply!.notes && (
-                    <>
-                      <p className="mt-4">{m.reply!.notesTitle}</p>
-                      <ul className="mt-3 list-disc space-y-1.5 pl-5 marker:text-[#2A2F3A]">
-                        {m.reply!.notes.map((n) => (<li key={n}>{n}</li>))}
-                      </ul>
-                    </>
-                  )}
-                  {m.reply!.outro && <p className="mt-4">{m.reply!.outro}</p>}
-                  {m.reply!.templates && (
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      {m.reply!.templates.map((t, i) => (
-                        <button
-                          key={t.id}
-                          onClick={() => onStartSetup(t.id)}
-                          className={`inline-flex items-center gap-2 rounded px-4 py-2 text-sm font-semibold transition ${i === 0 ? "text-white hover:opacity-90" : "hover:bg-[#F1F5F9]"}`}
-                          style={i === 0 ? { backgroundColor: INK } : { border: `1px solid ${BORDER}`, color: INK }}
-                        >
-                          Set up {t.name.replace("Automate ", "")} <ArrowRight size={15} />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="mt-4 flex items-center gap-3" style={{ color: MUTED }}>
-                  <button onClick={() => copy(m)} aria-label="Copy reply" className="transition hover:text-[#0B1B36]">
-                    {copied === m.id ? <Check size={15} /> : <Copy size={15} />}
-                  </button>
-                  <button
-                    onClick={() => setVote((v) => ({ ...v, [m.id]: v[m.id] === "up" ? null : "up" }))}
-                    aria-label="Good reply"
-                    className={`transition hover:text-[#0B1B36] ${vote[m.id] === "up" ? "text-[#0B1B36]" : ""}`}
-                  >
-                    <ThumbsUp size={15} />
-                  </button>
-                  <button
-                    onClick={() => setVote((v) => ({ ...v, [m.id]: v[m.id] === "down" ? null : "down" }))}
-                    aria-label="Bad reply"
-                    className={`transition hover:text-[#0B1B36] ${vote[m.id] === "down" ? "text-[#0B1B36]" : ""}`}
-                  >
-                    <ThumbsDown size={15} />
-                  </button>
-                </div>
-              </div>
-            )
-          )}
-
-          {pending && (
-            <div className="flex items-center gap-2 text-[13px]" style={{ color: MUTED }}>
-              <Loader2 size={14} className="animate-spin" /> Working…
-            </div>
-          )}
-          <div ref={endRef} />
-        </div>
-
-        {/* Input */}
-        <div className="sticky bottom-4 mt-8">
-          <div className="rounded-md bg-white" style={{ border: `2px solid ${INK}` }}>
-            <textarea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  submitInput();
-                }
-              }}
-              rows={3}
-              placeholder="Chat with Solara AI"
-              className="block w-full resize-none bg-transparent px-3.5 pt-3 text-sm text-slate-800 outline-none placeholder:text-[#94A3B8]"
-            />
-            <div className="flex justify-end px-3 pb-3">
-              <button
-                onClick={submitInput}
-                disabled={pending || !input.trim()}
-                aria-label="Send"
-                className="flex h-7 w-7 items-center justify-center rounded text-white transition disabled:cursor-not-allowed disabled:bg-[#E2E8F0] disabled:text-[#94A3B8]"
-                style={{ backgroundColor: INK }}
-              >
-                <ArrowUp size={15} />
-              </button>
-            </div>
-          </div>
-        </div>
+          {disabled ? <Loader2 size={15} className="animate-spin" /> : <ArrowUp size={16} />}
+        </button>
       </div>
     </div>
   );
 }
 
 // --------------------------------------------------
-// Main Component
+// Main component
 // --------------------------------------------------
 
 export default function WorkflowsPage({
   onGoToPricing,
   onLinkPin,
+  onNavigate,
+  onExit,
   userName = "Sam",
 }: {
   onGoToPricing?: () => void;
   onLinkPin?: () => void;
+  /** Called when Solora returns an action that points to another TaxFlow page */
+  onNavigate?: (page: string) => void;
+  /** Called by "Back to TaxFlow" in the sidebar (falls back to onNavigate("Overview")) */
+  onExit?: () => void;
   userName?: string;
 }) {
+  // --- workspace / layout ---
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [view, setView] = useState<"home" | "chat">("home");
+  const [search, setSearch] = useState("");
+
+  // --- chat ---
+  const [threads, setThreads] = useState<Thread[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [pendingIds, setPendingIds] = useState<string[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [chatInput, setChatInput] = useState("");
+  const threadsRef = useRef<Thread[]>([]);
+  const pendingRef = useRef<Set<string>>(new Set());
+  const endRef = useRef<HTMLDivElement>(null);
+  const homePromptRef = useRef<HTMLTextAreaElement>(null);
+  const chatPromptRef = useRef<HTMLTextAreaElement>(null);
+  threadsRef.current = threads;
+
+  // --- workflows (unchanged section) ---
   const [workflows, setWorkflows] = useState<WorkflowItem[]>(initialWorkflows);
   const [tab, setTab] = useState<Tab>("all");
   const [notice, setNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [prompt, setPrompt] = useState("");
-  const [promptFocused, setPromptFocused] = useState(false);
   const [promoHidden, setPromoHidden] = useState(false);
   const [rail, setRail] = useState({ left: false, right: true });
-  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const [setupData, setSetupData] = useState<{ templateId: string; editingId?: string } | null>(null);
   const railRef = useRef<HTMLDivElement>(null);
+  const workflowsRef = useRef<HTMLElement>(null);
+
+  const active = threads.find((t) => t.id === activeId) ?? null;
+  const pending = active ? pendingIds.includes(active.id) : false;
+
+  // Restore saved chats after refresh; start with the sidebar closed on small screens
+  useEffect(() => {
+    if (window.innerWidth < 768) setSidebarOpen(false);
+    try {
+      const saved = sessionStorage.getItem(THREADS_STORAGE_KEY);
+      if (saved) setThreads(JSON.parse(saved));
+    } catch {}
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      sessionStorage.setItem(THREADS_STORAGE_KEY, JSON.stringify(threads));
+    } catch {}
+  }, [threads, hydrated]);
 
   useEffect(() => {
     const timer = setTimeout(() => setIsLoading(false), 1500);
     return () => clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (view === "chat") endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [threads, pendingIds, view, activeId]);
 
   function updateRail() {
     const el = railRef.current;
@@ -604,26 +379,130 @@ export default function WorkflowsPage({
     updateRail();
     window.addEventListener("resize", updateRail);
     return () => window.removeEventListener("resize", updateRail);
-  }, [isLoading, promoHidden]);
+  }, [isLoading, promoHidden, view]);
 
   function scrollRail(dir: 1 | -1) {
     railRef.current?.scrollBy({ left: dir * 640, behavior: "smooth" });
   }
 
-  const [chatPrompt, setChatPrompt] = useState<string | null>(null);
-  const [setupData, setSetupData] = useState<{ templateId: string; editingId?: string } | null>(null);
-
-  const promptMatches = useMemo(() => matchTemplates(prompt), [prompt]);
-
-  // ---- Actions ----
-  function startSetup(templateId: string, wf?: WorkflowItem) {
-    setSetupData({ templateId, editingId: wf?.id });
+  // ---- Chat actions ----
+  function patchThread(id: string, fn: (t: Thread) => Thread) {
+    setThreads((ts) => ts.map((t) => (t.id === id ? fn(t) : t)));
   }
 
-  function submitPrompt() {
-    if (!prompt.trim()) return;
-    setChatPrompt(prompt.trim());
+  async function send(text: string, threadId: string) {
+    const trimmed = text.trim();
+    if (!trimmed || pendingRef.current.has(threadId)) return;
+
+    pendingRef.current.add(threadId);
+    setPendingIds((p) => [...p, threadId]);
+    patchThread(threadId, (t) => ({
+      ...t,
+      messages: [...t.messages, { id: uid(), role: "user", text: trimmed }],
+    }));
+
+    try {
+      let sessionId = threadsRef.current.find((t) => t.id === threadId)?.sessionId ?? null;
+      if (!sessionId) {
+        sessionId = (await createGuestSession()).sessionId;
+        const sid = sessionId;
+        patchThread(threadId, (t) => ({ ...t, sessionId: sid }));
+      }
+
+      const result = await askAgent(trimmed, sessionId);
+      if (result.newSessionId) {
+        const sid = result.newSessionId;
+        patchThread(threadId, (t) => ({ ...t, sessionId: sid }));
+      }
+
+      patchThread(threadId, (t) => ({
+        ...t,
+        messages: [
+          ...t.messages,
+          { id: uid(), role: "assistant", text: result.reply.text, actions: result.reply.actions },
+        ],
+      }));
+    } catch (error) {
+      console.error("[Solora AI] Request failed:", error);
+      const msg = error instanceof Error ? error.message : "An unexpected error occurred.";
+      patchThread(threadId, (t) => ({
+        ...t,
+        messages: [
+          ...t.messages,
+          { id: uid(), role: "assistant", text: `I'm having trouble connecting to Solora right now. ${msg} Please try again.` },
+        ],
+      }));
+    } finally {
+      pendingRef.current.delete(threadId);
+      setPendingIds((p) => p.filter((id) => id !== threadId));
+    }
+  }
+
+  // Start a brand-new conversation from the home prompt
+  function startChat(text: string) {
+    const t = text.trim();
+    if (!t) return;
+    const id = uid();
+    setThreads((ts) => [{ id, title: threadTitle(t), sessionId: null, messages: [] }, ...ts]);
+    setActiveId(id);
+    setView("chat");
     setPrompt("");
+    send(t, id);
+  }
+
+  function submitChatInput() {
+    if (!active || pending || !chatInput.trim()) return;
+    const text = chatInput;
+    setChatInput("");
+    send(text, active.id);
+  }
+
+  function goHome() {
+    setView("home");
+    setActiveId(null);
+    setTimeout(() => homePromptRef.current?.focus(), 50);
+  }
+
+  function openThread(id: string) {
+    setActiveId(id);
+    setView("chat");
+    if (window.innerWidth < 768) setSidebarOpen(false);
+  }
+
+  function deleteThread(id: string) {
+    setThreads((ts) => ts.filter((t) => t.id !== id));
+    if (id === activeId) goHome();
+  }
+
+  function runAction(action: AgentAction) {
+    if (action.page === "Workflows") {
+      goHome();
+      return;
+    }
+    if (onNavigate) onNavigate(action.page);
+    else setNotice(`Open ${action.page} from the TaxFlow menu.`);
+  }
+
+  function exitWorkspace() {
+    if (onExit) onExit();
+    else onNavigate?.("Overview");
+  }
+
+  function scrollToRail() {
+    setView("home");
+    setTimeout(() => railRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+    if (window.innerWidth < 768) setSidebarOpen(false);
+  }
+
+  function scrollToWorkflows() {
+    setView("home");
+    setTimeout(() => workflowsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    if (window.innerWidth < 768) setSidebarOpen(false);
+  }
+
+  // ---- Workflow setup actions ----
+  function startSetup(templateId: string, wf?: WorkflowItem) {
+    setSetupData({ templateId, editingId: wf?.id });
   }
 
   function handleSaveSetup(status: WfStatus, formData: any) {
@@ -643,377 +522,471 @@ export default function WorkflowsPage({
     setWorkflows((prev) =>
       setupData?.editingId ? prev.map((w) => (w.id === setupData.editingId ? item : w)) : [...prev, item]
     );
-    setChatPrompt(null);
     setSetupData(null);
+    setView("home");
     setTab(status === "active" ? "active" : "drafts");
     setNotice(status === "active" ? `${item.name} is now active.` : `${item.name} saved as a draft.`);
   }
 
-  // --------------------------------------------------
-  // Render: Setup overlay (sits on top of whichever screen is open)
-  // --------------------------------------------------
-  const setupOverlay = setupData ? (
-    <WorkflowSetup
-      templateId={setupData.templateId}
-      editingWorkflow={workflows.find((w) => w.id === setupData.editingId)}
-      existingWorkflows={workflows}
-      onCancel={() => setSetupData(null)}
-      onSave={handleSaveSetup}
-    />
-  ) : null;
-
-  // --------------------------------------------------
-  // Render: Assistant chat
-  // --------------------------------------------------
-  if (chatPrompt !== null) {
-    return (
-      <>
-        <AssistantChat
-          initialPrompt={chatPrompt}
-          onBack={() => setChatPrompt(null)}
-          onStartSetup={(id) => startSetup(id)}
-        />
-        {setupOverlay}
-      </>
-    );
-  }
-
-  // --------------------------------------------------
-  // Render: List View
-  // --------------------------------------------------
   const visible = workflows.filter((w) =>
     tab === "active" ? w.status === "active" : tab === "drafts" ? w.status === "draft" : true
   );
 
-  const showDropdown = promptFocused && promptMatches.length > 0;
+  const recent = threads.filter(
+    (t) => t.messages.length > 0 && t.title.toLowerCase().includes(search.trim().toLowerCase())
+  );
 
-  const scratch = [
-    { icon: WorkflowIcon, title: "Workflow", sub: "Automated tax filing", onClick: () => railRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }) },
-    { icon: MessageSquare, title: "Solara AI", sub: "Describe it, we set it up", onClick: () => promptRef.current?.focus() },
-    { icon: BellRing, title: "Reminders", sub: "Coming soon", disabled: true },
-    { icon: FileText, title: "Document request", sub: "Coming soon", disabled: true },
+  const navItems = [
+    { label: "Home", icon: HomeIcon, active: view === "home", onClick: goHome },
+    { label: "Templates", icon: Bookmark, active: false, onClick: scrollToRail },
+    { label: "My workflows", icon: WorkflowIcon, active: false, onClick: scrollToWorkflows },
   ];
 
   return (
-    <>
-    {setupOverlay}
-    <div className="space-y-12 pb-10">
-      {/* ---------------- Hero ---------------- */}
-      <section className="relative px-4 pt-14 sm:pt-16">
-        {/* faint dot field that fades out toward the edges */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0"
-          style={{
-            backgroundImage: "radial-gradient(rgba(11,27,54,0.10) 1px, transparent 1px)",
-            backgroundSize: "14px 14px",
-            WebkitMaskImage: "radial-gradient(ellipse 60% 70% at 50% 45%, #000 10%, transparent 75%)",
-            maskImage: "radial-gradient(ellipse 60% 70% at 50% 45%, #000 10%, transparent 75%)",
-          }}
+    <div className="fixed inset-0 z-50 flex" style={{ backgroundColor: PAGE_BG }}>
+      {setupData && (
+        <WorkflowSetup
+          templateId={setupData.templateId}
+          editingWorkflow={workflows.find((w) => w.id === setupData.editingId)}
+          existingWorkflows={workflows}
+          onCancel={() => setSetupData(null)}
+          onSave={handleSaveSetup}
         />
-
-        <div className="relative mx-auto max-w-[750px]">
-          <h1 className="text-center text-[28px] font-medium tracking-[-0.01em] sm:text-[32px]" style={{ color: INK }}>
-            Hi {userName}, what are we automating?
-          </h1>
-          <p className="mt-3 text-center text-sm" style={{ color: MUTED }}>
-            Describe your idea and <span className="font-semibold" style={{ color: "#1E6B4F" }}>Solara AI</span>, your coworker, will build it for you.
-          </p>
-
-          <div className="relative mt-8">
-            <div
-              className="rounded-md bg-white shadow-[0_1px_2px_rgba(11,27,54,0.05)] transition-colors focus-within:border-[#0B1B36]"
-              style={{ border: `1px solid ${BORDER}` }}
-            >
-              <div className="flex items-center gap-2 px-3 py-2" style={{ borderBottom: `1px solid ${LINE}` }}>
-                <span className="flex h-5 w-5 items-center justify-center rounded" style={{ backgroundColor: INK }}>
-                  <WorkflowIcon size={12} className="text-white" />
-                </span>
-                <span className="text-sm font-semibold" style={{ color: INK }}>Solara AI</span>
-              </div>
-
-              <textarea
-                ref={promptRef}
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                onFocus={() => setPromptFocused(true)}
-                onBlur={() => setTimeout(() => setPromptFocused(false), 150)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    submitPrompt();
-                  }
-                }}
-                rows={3}
-                placeholder="Enter a tax type or describe what to file, e.g. monthly rental income"
-                className="block w-full resize-none bg-transparent px-3 pt-3 text-sm text-slate-800 outline-none placeholder:text-[#94A3B8]"
-              />
-
-              <div className="flex justify-end px-3 pb-3">
-                <button
-                  onClick={submitPrompt}
-                  disabled={!prompt.trim()}
-                  aria-label="Start automation"
-                  className="flex h-7 w-7 items-center justify-center rounded text-white transition disabled:cursor-not-allowed disabled:bg-[#E2E8F0] disabled:text-[#94A3B8]"
-                  style={{ backgroundColor: INK }}
-                >
-                  <ArrowUp size={15} />
-                </button>
-              </div>
-            </div>
-
-            {showDropdown && (
-              <div className="absolute left-0 right-0 top-full z-20 mt-1.5 overflow-hidden rounded-md bg-white shadow-lg" style={{ border: `1px solid ${LINE}` }}>
-                {promptMatches.map((t, i) => (
-                  <button
-                    key={t.id}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => { startSetup(t.id); setPrompt(""); }}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-[#F1F5F9]"
-                    style={i > 0 ? { borderTop: `1px solid ${LINE}` } : undefined}
-                  >
-                    <span>
-                      <span className="block text-sm font-semibold" style={{ color: INK }}>{t.name}</span>
-                      <span className="block text-xs" style={{ color: MUTED }}>{t.schedule}</span>
-                    </span>
-                    <ArrowRight size={15} style={{ color: MUTED }} />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <p className="mt-3 text-center text-xs" style={{ color: MUTED }}>
-            Solara AI can make mistakes. Please double-check before you activate anything.
-          </p>
-        </div>
-      </section>
-
-      {notice && (
-        <div className="mx-auto flex max-w-[750px] items-center justify-between gap-3 rounded-md px-4 py-3 text-sm" style={{ backgroundColor: "#EEF3EF", border: "1px solid #D5E2D8", color: "#1E4D36" }}>
-          <span className="flex items-center gap-2"><CheckCircle2 size={16} className="shrink-0" />{notice}</span>
-          <button onClick={() => setNotice(null)} aria-label="Dismiss"><X size={15} /></button>
-        </div>
       )}
 
-      {/* ---------------- Start from scratch ---------------- */}
-      <section className="px-1">
-        <h2 className="text-[17px] font-semibold" style={{ color: INK }}>Start from scratch</h2>
-        <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
-          {scratch.map((s) => {
-            const Icon = s.icon;
-            return (
-              <button
-                key={s.title}
-                onClick={s.onClick}
-                disabled={s.disabled}
-                className="flex items-center gap-3 rounded-md bg-white px-4 py-4 text-left transition hover:border-[#94A3B8] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-[#E2E8F0]"
-                style={{ border: `1px solid ${LINE}` }}
-              >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md" style={{ backgroundColor: "#E6EEE8", color: "#1E6B4F" }}>
-                  <Icon size={18} />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold" style={{ color: INK }}>{s.title}</span>
-                  <span className="block text-[13px] leading-snug" style={{ color: MUTED }}>{s.sub}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+      {/* ---------------- Mobile backdrop ---------------- */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-10 bg-black/30 md:hidden" onClick={() => setSidebarOpen(false)} />
+      )}
 
-      {/* ---------------- Made for your obligations (carousel) ---------------- */}
-      <section className="px-1">
-        <h2 className="text-[17px] font-semibold" style={{ color: INK }}>Made for your tax obligations</h2>
-
-        <div className="relative mt-4">
-          <div
-            ref={railRef}
-            onScroll={updateRail}
-            className="flex snap-x gap-4 overflow-x-auto scroll-smooth pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            {/* Promo card */}
-            {!promoHidden && (
-              <div className="flex w-[300px] shrink-0 snap-start flex-col rounded-md bg-white p-5" style={{ border: `1px solid ${LINE}` }}>
-                <span className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ backgroundColor: INK }}>
-                  <Landmark size={20} className="text-white" />
-                </span>
-                <h3 className="mt-5 text-[17px] font-semibold leading-snug" style={{ color: INK }}>Show only what applies to you</h3>
-                <p className="mt-2 text-sm leading-relaxed" style={{ color: MUTED }}>
-                  Link your KRA PIN and we will highlight the automations that match your registered obligations.
-                </p>
-                <div className="mt-5 flex items-center gap-4">
-                  <button
-                    onClick={() => (onLinkPin ? onLinkPin() : setNotice("KRA PIN linking is not connected yet."))}
-                    className="inline-flex items-center gap-2 rounded px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90"
-                    style={{ backgroundColor: INK }}
-                  >
-                    Link KRA PIN <ArrowRight size={15} />
-                  </button>
-                  <button onClick={() => setPromoHidden(true)} className="text-sm" style={{ color: MUTED }}>Not now</button>
-                </div>
-                <p className="mt-auto flex items-center gap-2 pt-6 text-[13px]" style={{ color: MUTED }}>
-                  <Lock size={14} /> Takes 2 minutes · unlink anytime
-                </p>
+      {/* ---------------- Sidebar ---------------- */}
+      {sidebarOpen && (
+        <aside
+          className="fixed inset-y-0 left-0 z-20 flex w-[260px] shrink-0 flex-col bg-white md:static"
+          style={{ borderRight: `1px solid ${LINE}` }}
+        >
+          <div className="flex items-center justify-between px-3 py-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-sm font-bold text-white" style={{ backgroundColor: "#0B5D43" }}>
+                {userName.charAt(0).toUpperCase()}
+              </span>
+              <div className="min-w-0 leading-tight">
+                <p className="truncate text-sm font-semibold" style={{ color: INK }}>{userName}&apos;s Workspace</p>
+                <p className="text-xs" style={{ color: MUTED }}>TaxFlow</p>
               </div>
-            )}
+            </div>
+            <button
+              onClick={() => setSidebarOpen(false)}
+              aria-label="Hide sidebar"
+              className="rounded p-1.5 transition hover:bg-slate-100"
+              style={{ color: MUTED }}
+            >
+              <PanelLeftClose size={17} />
+            </button>
+          </div>
 
-            {/* Template cards */}
-            {GALLERY.map((g) => {
-              const svc = TEMPLATES.find((t) => t.id === g.templateId)!;
+          <div className="px-3">
+            <button
+              onClick={goHome}
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm font-medium transition hover:bg-slate-100"
+              style={{ color: INK }}
+            >
+              <Plus size={16} /> New chat
+            </button>
 
-              if (isLoading) {
-                return (
-                  <div key={g.id} className="w-[300px] shrink-0 snap-start overflow-hidden rounded-md bg-white" style={{ border: `1px solid ${LINE}` }}>
-                    <div className="h-[134px] animate-pulse bg-[#E2E8F0]" />
-                    <div className="animate-pulse p-4">
-                      <div className="h-4 w-11/12 rounded bg-[#E2E8F0]" />
-                      <div className="mt-2 h-4 w-2/3 rounded bg-[#E2E8F0]" />
-                      <div className="mt-5 h-3 w-1/2 rounded bg-[#E2E8F0]" />
-                    </div>
-                  </div>
-                );
-              }
+            <div className="mt-2 flex items-center gap-2 rounded-md px-2.5 py-2" style={{ border: `1px solid ${LINE}` }}>
+              <SearchIcon size={15} style={{ color: MUTED }} />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search chats"
+                className="w-full bg-transparent text-sm outline-none placeholder:text-[#94A3B8]"
+                style={{ color: INK }}
+              />
+            </div>
+          </div>
 
+          <nav className="mt-3 space-y-0.5 px-3">
+            {navItems.map((n) => {
+              const Icon = n.icon;
               return (
                 <button
-                  key={g.id}
-                  onClick={() => startSetup(g.templateId)}
-                  className="group w-[300px] shrink-0 snap-start overflow-hidden rounded-md bg-white text-left transition hover:border-[#94A3B8] hover:shadow-[0_4px_14px_rgba(11,27,54,0.07)]"
-                  style={{ border: `1px solid ${LINE}` }}
+                  key={n.label}
+                  onClick={n.onClick}
+                  className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition ${n.active ? "bg-slate-100 font-medium" : "hover:bg-slate-50"}`}
+                  style={{ color: INK }}
                 >
-                  <div
-                    className="flex h-[134px] items-center justify-center"
-                    style={{
-                      backgroundColor: g.band,
-                      backgroundImage:
-                        "linear-gradient(rgba(255,255,255,0.32) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.32) 1px, transparent 1px)",
-                      backgroundSize: "16px 16px",
-                    }}
-                  >
-                    <div className="flex items-center gap-2 rounded-lg bg-white p-2 shadow-[0_1px_3px_rgba(11,27,54,0.08)]">
-                      {g.integrations.filter((k) => k !== "itax").map((k) => {
-                        const Icon = INTEGRATIONS[k].icon;
-                        return (
-                          <span key={k} className="flex h-10 w-10 items-center justify-center rounded-md" style={{ border: `1px solid ${LINE}` }}>
-                            <Icon size={19} className={INTEGRATIONS[k].color} />
-                          </span>
-                        );
-                      })}
-                      <ArrowRight size={15} className="mx-0.5" style={{ color: MUTED }} />
-                      <span className="flex h-10 w-10 items-center justify-center rounded-md" style={{ backgroundColor: INK }}>
-                        <Landmark size={19} className="text-white" />
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="p-4">
-                    <h3 className="min-h-[2.75rem] text-[17px] font-semibold leading-snug" style={{ color: INK }}>{g.headline}</h3>
-                    <div className="mt-3 flex items-center gap-1.5 text-[13px]" style={{ color: MUTED }}>
-                      <CalendarClock size={14} />{svc.schedule}
-                    </div>
-                  </div>
+                  <Icon size={16} style={{ color: MUTED }} /> {n.label}
                 </button>
               );
             })}
+          </nav>
+
+          <div className="mt-5 min-h-0 flex-1 overflow-y-auto px-3">
+            <p className="px-2.5 pb-1.5 text-[11px] font-semibold tracking-wide" style={{ color: MUTED }}>Recent chats</p>
+            {recent.length === 0 ? (
+              <p className="px-2.5 text-[13px]" style={{ color: MUTED }}>
+                {search ? "No chats match your search." : "Your conversations will appear here."}
+              </p>
+            ) : (
+              <ul className="space-y-0.5">
+                {recent.map((th) => {
+                  const isActive = view === "chat" && th.id === activeId;
+                  return (
+                    <li key={th.id} className="group relative">
+                      <button
+                        onClick={() => openThread(th.id)}
+                        className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 pr-8 text-left text-[13px] transition ${isActive ? "bg-slate-100 font-medium" : "hover:bg-slate-50"}`}
+                        style={{ color: INK }}
+                      >
+                        <MessageSquare size={14} className="shrink-0" style={{ color: MUTED }} />
+                        <span className="truncate">{th.title}</span>
+                      </button>
+                      <button
+                        onClick={() => deleteThread(th.id)}
+                        aria-label={`Delete ${th.title}`}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 opacity-0 transition hover:bg-slate-200 group-hover:opacity-100 focus:opacity-100"
+                        style={{ color: MUTED }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
 
-          {/* edge fade + arrows */}
-          {rail.right && (
-            <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-20" style={{ background: `linear-gradient(to right, transparent, ${PAGE_BG})` }} />
-          )}
-          {rail.left && (
+          <div className="p-3" style={{ borderTop: `1px solid ${LINE}` }}>
             <button
-              onClick={() => scrollRail(-1)}
-              aria-label="Scroll left"
-              className="absolute left-0 top-[67px] z-10 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white shadow-md transition hover:bg-[#F1F5F9]"
-              style={{ border: `1px solid ${LINE}`, color: INK }}
+              onClick={exitWorkspace}
+              className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition hover:bg-slate-100"
+              style={{ color: INK }}
             >
-              <ChevronLeft size={18} />
+              <ChevronLeft size={16} style={{ color: MUTED }} /> Back to TaxFlow
             </button>
-          )}
-          {rail.right && (
-            <button
-              onClick={() => scrollRail(1)}
-              aria-label="Scroll right"
-              className="absolute right-0 top-[67px] z-10 flex h-9 w-9 translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white shadow-md transition hover:bg-[#F1F5F9]"
-              style={{ border: `1px solid ${LINE}`, color: INK }}
-            >
-              <ChevronRight size={18} />
-            </button>
-          )}
-        </div>
-      </section>
+          </div>
+        </aside>
+      )}
 
-      {/* ---------------- Your workflows ---------------- */}
-      <section className="px-1">
-        <h2 className="text-[17px] font-semibold" style={{ color: INK }}>Your workflows</h2>
+      {/* ---------------- Main ---------------- */}
+      <main className="relative flex min-w-0 flex-1 flex-col">
+        {!sidebarOpen && (
+          <button
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Show sidebar"
+            className="absolute left-3 top-3 z-10 rounded p-1.5 transition hover:bg-slate-200"
+            style={{ color: MUTED }}
+          >
+            <PanelLeftOpen size={18} />
+          </button>
+        )}
 
-        <div className="mt-3 flex gap-6" style={{ borderBottom: `1px solid ${LINE}` }}>
-          {([["all", "All"], ["active", "Active"], ["drafts", "Drafts"]] as [Tab, string][]).map(([id, label]) => (
-            <button
-              key={id}
-              onClick={() => setTab(id)}
-              className="-mb-px border-b-2 py-2.5 text-sm font-medium transition"
-              style={tab === id ? { borderColor: INK, color: INK } : { borderColor: "transparent", color: MUTED }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-4 overflow-hidden rounded-md bg-white" style={{ border: `1px solid ${LINE}` }}>
-          {visible.length === 0 ? (
-            <div className="px-6 py-12 text-center">
-              <p className="text-sm font-semibold" style={{ color: INK }}>Nothing here yet</p>
-              <p className="mx-auto mt-1 max-w-sm text-sm" style={{ color: MUTED }}>
-                Describe what you need in the box above or pick a template to set up your first automation.
-              </p>
-              <button
-                onClick={() => railRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
-                className="mt-4 rounded px-4 py-2 text-sm font-semibold transition hover:bg-[#F1F5F9]"
-                style={{ border: `1px solid ${BORDER}`, color: INK }}
-              >
-                Browse templates
-              </button>
+        {/* ======== CHAT VIEW ======== */}
+        {view === "chat" && active && (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex items-center gap-2 px-14 py-3" style={{ borderBottom: `1px solid ${LINE}` }}>
+              <span className="flex h-5 w-5 items-center justify-center rounded" style={{ backgroundColor: INK }}>
+                <WorkflowIcon size={12} className="text-white" />
+              </span>
+              <span className="truncate text-sm font-semibold" style={{ color: INK }}>{active.title}</span>
             </div>
-          ) : (
-            <div>
-              {visible.map((w, i) => {
-                const meta = statusMeta[w.status];
-                return (
-                  <div
-                    key={w.id}
-                    className="flex flex-col gap-4 p-5 transition hover:bg-[#F8FAFC] md:flex-row md:items-center md:justify-between"
-                    style={i > 0 ? { borderTop: `1px solid ${LINE}` } : undefined}
-                  >
-                    <div className="flex min-w-0 items-start gap-3">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md" style={{ backgroundColor: "#E6EEE8", color: "#1E6B4F" }}>
-                        <WorkflowIcon size={18} />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold" style={{ color: INK }}>{w.name}</p>
-                        <p className="mt-0.5 text-[13px]" style={{ color: MUTED }}>{w.pin ? `KRA PIN ${maskPin(w.pin)}` : "KRA account not linked"} · {w.frequency}</p>
-                        {w.note && <p className={`mt-1 text-xs ${w.status === "attention" ? "text-red-600" : "text-amber-700"}`}>{w.note}</p>}
-                        <p className="mt-1.5 flex items-center gap-1.5 text-xs" style={{ color: MUTED }}><Clock3 size={12} /> Last run {w.lastRun} · Next run {w.nextRun}</p>
+
+            <div className="flex-1 overflow-y-auto">
+              <div className="mx-auto max-w-[760px] space-y-7 px-5 py-8">
+                {active.messages.map((m) =>
+                  m.role === "user" ? (
+                    <div key={m.id} className="flex justify-end">
+                      <div className="max-w-[80%] whitespace-pre-wrap rounded-xl px-4 py-2.5 text-[15px]" style={{ backgroundColor: "#EEF2F6", border: `1px solid ${LINE}`, color: INK }}>
+                        {m.text}
                       </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-3">
-                      <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${meta.cls}`}>{meta.label}</span>
-                      {w.status === "active" && <button className="rounded px-4 py-2 text-sm font-semibold transition hover:bg-[#F1F5F9]" style={{ border: `1px solid ${BORDER}`, color: INK }}>Manage</button>}
-                      {w.status === "draft" && <button onClick={() => startSetup(w.templateId, w)} className="rounded px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90" style={{ backgroundColor: INK }}>Continue setup</button>}
-                      {w.status === "attention" && <button onClick={onGoToPricing} className="rounded px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90" style={{ backgroundColor: INK }}>Renew service</button>}
+                  ) : (
+                    <div key={m.id}>
+                      <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-slate-700">{m.text}</p>
+                      {m.actions && m.actions.length > 0 && (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {m.actions.map((a) => (
+                            <button
+                              key={a.label}
+                              onClick={() => runAction(a)}
+                              className="inline-flex items-center gap-2 rounded-md px-3.5 py-2 text-[13px] font-semibold text-white transition hover:opacity-90"
+                              style={{ backgroundColor: INK }}
+                            >
+                              {a.label} <ArrowRight size={14} />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
+                  )
+                )}
+
+                {pending && (
+                  <div className="flex items-center gap-2 text-[13px]" style={{ color: MUTED }}>
+                    <Loader2 size={14} className="animate-spin" /> Solora is thinking…
                   </div>
-                );
-              })}
+                )}
+                <div ref={endRef} />
+              </div>
             </div>
-          )}
-        </div>
-      </section>
+
+            <div className="mx-auto w-full max-w-[760px] px-5 pb-4 pt-2">
+              <PromptBox
+                value={chatInput}
+                onChange={setChatInput}
+                onSubmit={submitChatInput}
+                disabled={pending}
+                placeholder="Reply to Solora AI"
+                rows={2}
+                inputRef={chatPromptRef}
+              />
+              <p className="mt-2 text-center text-xs" style={{ color: MUTED }}>
+                Solora AI can make mistakes. Check important details.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* ======== HOME VIEW ======== */}
+        {view === "home" && (
+          <div className="flex-1 overflow-y-auto">
+            <div className="mx-auto max-w-[1000px] space-y-14 px-6 pb-16">
+              {/* Hero */}
+              <section className="px-1 pt-24">
+                <div className="mx-auto max-w-[700px]">
+                  <p className="text-center text-sm" style={{ color: MUTED }}>Welcome back, {userName}</p>
+                  <h1 className="mt-3 text-center text-[34px] font-medium leading-tight tracking-[-0.015em] sm:text-[44px]" style={{ color: INK }}>
+                    What do you want to <span style={{ color: ACCENT }}>automate?</span>
+                  </h1>
+
+                  <div className="mt-9">
+                    <PromptBox
+                      value={prompt}
+                      onChange={setPrompt}
+                      onSubmit={() => startChat(prompt)}
+                      placeholder="Ask Solora AI to set up a tax automation…"
+                      inputRef={homePromptRef}
+                    />
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    {QUICK_PROMPTS.map((q) => (
+                      <button
+                        key={q}
+                        onClick={() => startChat(q)}
+                        className="rounded-full bg-white px-3.5 py-1.5 text-[13px] transition hover:bg-slate-50"
+                        style={{ border: `1px solid ${BORDER}`, color: "#475569" }}
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+
+                  <p className="mt-4 text-center text-xs" style={{ color: MUTED }}>
+                    Solora AI can make mistakes. Please double-check before you activate anything.
+                  </p>
+                </div>
+              </section>
+
+              {notice && (
+                <div className="mx-auto flex max-w-[700px] items-center justify-between gap-3 rounded-md px-4 py-3 text-sm" style={{ backgroundColor: "#EEF3EF", border: "1px solid #D5E2D8", color: "#1E4D36" }}>
+                  <span className="flex items-center gap-2"><CheckCircle2 size={16} className="shrink-0" />{notice}</span>
+                  <button onClick={() => setNotice(null)} aria-label="Dismiss"><X size={15} /></button>
+                </div>
+              )}
+
+              {/* ---------------- Made for your obligations (carousel) — unchanged ---------------- */}
+              <section className="px-1">
+                <h2 className="text-[17px] font-semibold" style={{ color: INK }}>Made for your tax obligations</h2>
+
+                <div className="relative mt-4">
+                  <div
+                    ref={railRef}
+                    onScroll={updateRail}
+                    className="flex snap-x gap-4 overflow-x-auto scroll-smooth pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  >
+                    {!promoHidden && (
+                      <div className="flex w-[300px] shrink-0 snap-start flex-col rounded-md bg-white p-5" style={{ border: `1px solid ${LINE}` }}>
+                        <span className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ backgroundColor: INK }}>
+                          <Landmark size={20} className="text-white" />
+                        </span>
+                        <h3 className="mt-5 text-[17px] font-semibold leading-snug" style={{ color: INK }}>Show only what applies to you</h3>
+                        <p className="mt-2 text-sm leading-relaxed" style={{ color: MUTED }}>
+                          Link your KRA PIN and we will highlight the automations that match your registered obligations.
+                        </p>
+                        <div className="mt-5 flex items-center gap-4">
+                          <button
+                            onClick={() => (onLinkPin ? onLinkPin() : setNotice("KRA PIN linking is not connected yet."))}
+                            className="inline-flex items-center gap-2 rounded px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90"
+                            style={{ backgroundColor: INK }}
+                          >
+                            Link KRA PIN <ArrowRight size={15} />
+                          </button>
+                          <button onClick={() => setPromoHidden(true)} className="text-sm" style={{ color: MUTED }}>Not now</button>
+                        </div>
+                        <p className="mt-auto flex items-center gap-2 pt-6 text-[13px]" style={{ color: MUTED }}>
+                          <Lock size={14} /> Takes 2 minutes · unlink anytime
+                        </p>
+                      </div>
+                    )}
+
+                    {GALLERY.map((g) => {
+                      const svc = TEMPLATES.find((t) => t.id === g.templateId)!;
+
+                      if (isLoading) {
+                        return (
+                          <div key={g.id} className="w-[300px] shrink-0 snap-start overflow-hidden rounded-md bg-white" style={{ border: `1px solid ${LINE}` }}>
+                            <div className="h-[134px] animate-pulse bg-[#E2E8F0]" />
+                            <div className="animate-pulse p-4">
+                              <div className="h-4 w-11/12 rounded bg-[#E2E8F0]" />
+                              <div className="mt-2 h-4 w-2/3 rounded bg-[#E2E8F0]" />
+                              <div className="mt-5 h-3 w-1/2 rounded bg-[#E2E8F0]" />
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <button
+                          key={g.id}
+                          onClick={() => startSetup(g.templateId)}
+                          className="group w-[300px] shrink-0 snap-start overflow-hidden rounded-md bg-white text-left transition hover:border-[#94A3B8] hover:shadow-[0_4px_14px_rgba(11,27,54,0.07)]"
+                          style={{ border: `1px solid ${LINE}` }}
+                        >
+                          <div
+                            className="flex h-[134px] items-center justify-center"
+                            style={{
+                              backgroundColor: g.band,
+                              backgroundImage:
+                                "linear-gradient(rgba(255,255,255,0.32) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.32) 1px, transparent 1px)",
+                              backgroundSize: "16px 16px",
+                            }}
+                          >
+                            <div className="flex items-center gap-2 rounded-lg bg-white p-2 shadow-[0_1px_3px_rgba(11,27,54,0.08)]">
+                              {g.integrations.filter((k) => k !== "itax").map((k) => {
+                                const Icon = INTEGRATIONS[k].icon;
+                                return (
+                                  <span key={k} className="flex h-10 w-10 items-center justify-center rounded-md" style={{ border: `1px solid ${LINE}` }}>
+                                    <Icon size={19} className={INTEGRATIONS[k].color} />
+                                  </span>
+                                );
+                              })}
+                              <ArrowRight size={15} className="mx-0.5" style={{ color: MUTED }} />
+                              <span className="flex h-10 w-10 items-center justify-center rounded-md" style={{ backgroundColor: INK }}>
+                                <Landmark size={19} className="text-white" />
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="p-4">
+                            <h3 className="min-h-[2.75rem] text-[17px] font-semibold leading-snug" style={{ color: INK }}>{g.headline}</h3>
+                            <div className="mt-3 flex items-center gap-1.5 text-[13px]" style={{ color: MUTED }}>
+                              <CalendarClock size={14} />{svc.schedule}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {rail.right && (
+                    <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-20" style={{ background: `linear-gradient(to right, transparent, ${PAGE_BG})` }} />
+                  )}
+                  {rail.left && (
+                    <button
+                      onClick={() => scrollRail(-1)}
+                      aria-label="Scroll left"
+                      className="absolute left-0 top-[67px] z-10 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white shadow-md transition hover:bg-[#F1F5F9]"
+                      style={{ border: `1px solid ${LINE}`, color: INK }}
+                    >
+                      <ChevronLeft size={18} />
+                    </button>
+                  )}
+                  {rail.right && (
+                    <button
+                      onClick={() => scrollRail(1)}
+                      aria-label="Scroll right"
+                      className="absolute right-0 top-[67px] z-10 flex h-9 w-9 translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white shadow-md transition hover:bg-[#F1F5F9]"
+                      style={{ border: `1px solid ${LINE}`, color: INK }}
+                    >
+                      <ChevronRight size={18} />
+                    </button>
+                  )}
+                </div>
+              </section>
+
+              {/* ---------------- Your workflows — unchanged ---------------- */}
+              <section ref={workflowsRef} className="px-1">
+                <h2 className="text-[17px] font-semibold" style={{ color: INK }}>Your workflows</h2>
+
+                <div className="mt-3 flex gap-6" style={{ borderBottom: `1px solid ${LINE}` }}>
+                  {([["all", "All"], ["active", "Active"], ["drafts", "Drafts"]] as [Tab, string][]).map(([id, label]) => (
+                    <button
+                      key={id}
+                      onClick={() => setTab(id)}
+                      className="-mb-px border-b-2 py-2.5 text-sm font-medium transition"
+                      style={tab === id ? { borderColor: INK, color: INK } : { borderColor: "transparent", color: MUTED }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-4 overflow-hidden rounded-md bg-white" style={{ border: `1px solid ${LINE}` }}>
+                  {visible.length === 0 ? (
+                    <div className="px-6 py-12 text-center">
+                      <p className="text-sm font-semibold" style={{ color: INK }}>Nothing here yet</p>
+                      <p className="mx-auto mt-1 max-w-sm text-sm" style={{ color: MUTED }}>
+                        Describe what you need in the box above or pick a template to set up your first automation.
+                      </p>
+                      <button
+                        onClick={() => railRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
+                        className="mt-4 rounded px-4 py-2 text-sm font-semibold transition hover:bg-[#F1F5F9]"
+                        style={{ border: `1px solid ${BORDER}`, color: INK }}
+                      >
+                        Browse templates
+                      </button>
+                    </div>
+                  ) : (
+                    <div>
+                      {visible.map((w, i) => {
+                        const meta = statusMeta[w.status];
+                        return (
+                          <div
+                            key={w.id}
+                            className="flex flex-col gap-4 p-5 transition hover:bg-[#F8FAFC] md:flex-row md:items-center md:justify-between"
+                            style={i > 0 ? { borderTop: `1px solid ${LINE}` } : undefined}
+                          >
+                            <div className="flex min-w-0 items-start gap-3">
+                              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md" style={{ backgroundColor: "#E6EEE8", color: "#1E6B4F" }}>
+                                <WorkflowIcon size={18} />
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold" style={{ color: INK }}>{w.name}</p>
+                                <p className="mt-0.5 text-[13px]" style={{ color: MUTED }}>{w.pin ? `KRA PIN ${maskPin(w.pin)}` : "KRA account not linked"} · {w.frequency}</p>
+                                {w.note && <p className={`mt-1 text-xs ${w.status === "attention" ? "text-red-600" : "text-amber-700"}`}>{w.note}</p>}
+                                <p className="mt-1.5 flex items-center gap-1.5 text-xs" style={{ color: MUTED }}><Clock3 size={12} /> Last run {w.lastRun} · Next run {w.nextRun}</p>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-3">
+                              <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${meta.cls}`}>{meta.label}</span>
+                              {w.status === "active" && <button className="rounded px-4 py-2 text-sm font-semibold transition hover:bg-[#F1F5F9]" style={{ border: `1px solid ${BORDER}`, color: INK }}>Manage</button>}
+                              {w.status === "draft" && <button onClick={() => startSetup(w.templateId, w)} className="rounded px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90" style={{ backgroundColor: INK }}>Continue setup</button>}
+                              {w.status === "attention" && <button onClick={onGoToPricing} className="rounded px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90" style={{ backgroundColor: INK }}>Renew service</button>}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+      </main>
     </div>
-    </>
   );
 }
 
