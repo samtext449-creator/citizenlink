@@ -6,7 +6,6 @@ import {
   Activity, AlertCircle, ArrowRight, BadgeCheck, Bell, CheckCircle2, ChevronDown, CircleHelp, Clock3, CreditCard, FileCheck2, FileText, FolderOpen, House, Link2, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Settings, ShieldCheck, UserRound, Workflow, X, User, Filter, Search, TrendingUp,
 } from "lucide-react";
 import MySubscriptionPage from "./MySubscription";
-import WorkflowsPage from "./Workflows";
 import MyTaxProfilePage from "./MyTaxProfile";
 import KRAVerificationPage from "./KRAVerification";
 import SubmissionsPage from "./Submissions";
@@ -49,7 +48,14 @@ function DashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [activePage, setActivePage] = useState("Overview");
+  // Opens the page named in the URL, e.g. /dashboard?page=My Subscription.
+  // "Workflows" is its own route (/workflows), so it is never shown here.
+  const [activePage, setActivePage] = useState(() => {
+    const p = searchParams.get("page");
+    return p && p !== "Workflows" && navigation.some((n) => n.name === p)
+      ? p
+      : "Overview";
+  });
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -198,10 +204,17 @@ function DashboardContent() {
   }
 
   function handleNavigation(name: string) {
-    setActivePage(name);
     setMobileOpen(false);
     setProfileOpen(false);
     setNotificationsOpen(false);
+
+    // Workflows lives on its own page (src/app/workflows)
+    if (name === "Workflows") {
+      router.push("/workflows");
+      return;
+    }
+
+    setActivePage(name);
   }
 
   async function handleSignOut() {
@@ -549,10 +562,6 @@ function DashboardContent() {
             <DashboardSkeleton />
           ) : activePage === "Overview" ? (
             <DashboardHome onNavigate={handleNavigation} user={user} />
-          ) : activePage === "Workflows" ? (
-            <WorkflowsPage
-              onGoToPricing={() => handleNavigation("My Subscription")}
-            />
           ) : activePage === "My Tax Profile" ? (
             <MyTaxProfilePage onNavigate={handleNavigation} />
           ) : activePage === "KRA Verification" ? (
@@ -585,7 +594,7 @@ function DashboardContent() {
         </footer>
       </div>
 
-      {!isLoading && activePage !== "Workflows" && (
+      {!isLoading && (
         <div data-tour="solara">
           <SolaraAgent
             activePage={activePage}
