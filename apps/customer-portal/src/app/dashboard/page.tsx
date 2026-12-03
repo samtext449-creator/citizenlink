@@ -1,9 +1,9 @@
 "use client";
 
-import { Suspense, useState, useMemo, useEffect } from "react";
+import { Suspense, useState, useMemo, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Activity, AlertCircle, ArrowRight, BadgeCheck, Bell, CheckCircle2, ChevronDown, CircleHelp, Clock3, CreditCard, FileCheck2, FileText, FolderOpen, House, Link2, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Settings, ShieldCheck, UserRound, Workflow, X, User, Filter, Search, TrendingUp,
+  Activity, AlertCircle, ArrowRight, BadgeCheck, Bell, CheckCircle2, ChevronDown, CircleHelp, Clock3, CreditCard, FileCheck2, FileText, FolderOpen, House, Link2, LogOut, PanelLeft, Plus, Settings, ShieldCheck, UserRound, Workflow, X, Filter, Search, TrendingUp,
 } from "lucide-react";
 import MySubscriptionPage from "./MySubscription";
 import MyTaxProfilePage from "./MyTaxProfile";
@@ -14,6 +14,7 @@ import ProfilePage from "./Profile";
 import HelpSupportPage from "./HelpSupport";
 import SolaraAgent from "./SolaraAgent";
 import OnboardingTour from "../../components/OnboardingTour";
+import { ProfileGateProvider } from "../../components/ProfileGate";
 
 // --------------------------------------------------
 // Navigation configuration
@@ -32,6 +33,14 @@ const navigation = [
 
 const linkedAccounts: any[] = [];
 const submissions: any[] = [];
+
+// "SAMUEL CHAGA" -> "SC"
+function getInitials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
 
 // --------------------------------------------------
 // Main dashboard page
@@ -64,9 +73,11 @@ function DashboardContent() {
 
   const [runTour, setRunTour] = useState(false);
   const [user, setUser] = useState<any>(null);
-  
-  // --- NEW: State for the user's subscription plan ---
+
+  // The user's subscription plan name
   const [userPlan, setUserPlan] = useState<string>("Free Plan");
+
+  const profileRef = useRef<HTMLDivElement>(null);
 
   const [justSubmitted, setJustSubmitted] = useState(false);
   useEffect(() => {
@@ -92,13 +103,23 @@ function DashboardContent() {
     }
   }, [user, serverStatus]);
 
+  // Close the user menu when clicking anywhere outside it
+  useEffect(() => {
+    if (!profileOpen) return;
+    function onDown(e: MouseEvent) {
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+        setProfileOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [profileOpen]);
+
   const WARNING_MS = 2 * 60 * 1000;
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [showExpiry, setShowExpiry] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [extending, setExtending] = useState(false);
-
-  const currentAccount = "Individual Account";
 
   // 1. Fetch real user data and subscription on mount
   useEffect(() => {
@@ -129,11 +150,9 @@ function DashboardContent() {
           if (subData.success && subData.currentSubscription) {
             setUserPlan(subData.currentSubscription.subscription_plans.name);
           } else {
-             // Fallback if no subscription is found
-             setUserPlan("Free Plan");
+            setUserPlan("Free Plan");
           }
         }
-
       } catch (error) {
         console.error("Failed to fetch user session:", error);
       } finally {
@@ -238,10 +257,11 @@ function DashboardContent() {
     user?.business_name ||
     user?.email?.split("@")[0] ||
     "User";
-  const userInitial = displayName.charAt(0).toUpperCase();
+  const userInitials = getInitials(displayName);
   const userEmail = user?.email || "user@example.com";
 
   return (
+    <ProfileGateProvider status={profileStatus}>
     <div className="min-h-screen bg-[#F7F9F8] text-slate-800">
       {!isLoading && <OnboardingTour run={runTour} onComplete={() => setRunTour(false)} />}
 
@@ -306,11 +326,12 @@ function DashboardContent() {
           lg:translate-x-0
         `}
       >
-        <div className="flex h-[76px] items-center justify-between border-b border-slate-100 px-5">
+        {/* Brand */}
+        <div className="flex h-14 items-center justify-between border-b border-slate-100 px-5">
           <div className="flex items-center gap-3 overflow-hidden">
             {!collapsed && (
               <div>
-                <h1 className="text-xl font-bold tracking-tight text-[#0B1B36]">
+                <h1 className="text-xl font-bold leading-tight tracking-tight text-[#0B1B36]">
                   Taxflow<span className="text-blue-600">.</span>
                 </h1>
                 <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
@@ -327,14 +348,6 @@ function DashboardContent() {
           </div>
 
           <button
-            onClick={() => setCollapsed(!collapsed)}
-            data-tour="collapse-sidebar"
-            className="hidden rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 lg:block"
-          >
-            {collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
-          </button>
-
-          <button
             onClick={() => setMobileOpen(false)}
             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden"
           >
@@ -342,6 +355,7 @@ function DashboardContent() {
           </button>
         </div>
 
+        {/* Navigation */}
         <div className="flex-1 overflow-y-auto px-3 py-6">
           {!collapsed && (
             <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">
@@ -385,20 +399,75 @@ function DashboardContent() {
           </nav>
         </div>
 
+        {/* User menu (bottom of the sidebar) */}
         <div className="border-t border-slate-100 p-3">
-          <button
-            onClick={handleSignOut}
-            data-tour="sign-out"
-            className={`
-              flex w-full items-center gap-3 rounded-xl px-3 py-3
-              text-sm font-medium text-red-600 transition
-              hover:bg-red-50
-              ${collapsed ? "justify-center" : ""}
-            `}
-          >
-            <LogOut size={20} className="shrink-0" />
-            {!collapsed && <span>Sign Out</span>}
-          </button>
+          <div ref={profileRef} className="relative" data-tour="profile-menu">
+            {profileOpen && (
+              <div className="absolute bottom-full left-0 z-50 mb-2 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                <div className="flex items-center gap-3 px-2.5 py-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0B1B36] text-xs font-bold text-white">
+                    {userInitials}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-slate-900">
+                      {displayName}
+                    </p>
+                    <p className="truncate text-xs text-slate-500">{userEmail}</p>
+                  </div>
+                </div>
+
+                <div className="my-1 border-t border-slate-100" />
+
+                <ProfileMenuItem
+                  icon={UserRound}
+                  label="Profile"
+                  onClick={() => handleNavigation("Profile")}
+                />
+                <ProfileMenuItem
+                  icon={Settings}
+                  label="Settings"
+                  onClick={() => handleNavigation("Profile")}
+                />
+
+                <div className="my-1 border-t border-slate-100" />
+
+                <ProfileMenuItem
+                  icon={LogOut}
+                  label="Log out"
+                  onClick={handleSignOut}
+                />
+              </div>
+            )}
+
+            <button
+              onClick={() => setProfileOpen(!profileOpen)}
+              title={collapsed ? displayName : undefined}
+              className={`flex w-full items-center gap-3 rounded-xl p-2 text-left transition hover:bg-slate-100 ${
+                collapsed ? "justify-center" : ""
+              }`}
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0B1B36] text-xs font-bold text-white">
+                {userInitials}
+              </div>
+
+              {!collapsed && (
+                <>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-slate-800">
+                      {displayName}
+                    </p>
+                    <p className="truncate text-[11px] text-slate-400">{userPlan}</p>
+                  </div>
+                  <ChevronDown
+                    size={16}
+                    className={`shrink-0 text-slate-400 transition-transform ${
+                      profileOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -444,116 +513,60 @@ function DashboardContent() {
           </div>
         )}
 
-        <header className="sticky top-0 z-30 flex h-[76px] items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md sm:px-7">
+        {/* Top bar: menu toggle, current page, notifications */}
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md sm:px-6">
           <div className="flex items-center gap-3">
+            {/* Phones: opens the menu */}
             <button
               onClick={() => setMobileOpen(true)}
-              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+              aria-label="Open menu"
+              className="rounded-lg p-2 text-slate-600 transition hover:bg-slate-100 lg:hidden"
             >
-              <Menu size={22} />
+              <PanelLeft size={18} />
             </button>
 
-            <div data-tour="account-type" className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-900 shadow-sm">
-              <User size={16} className="text-slate-700" />
-              <span>Individual</span>
-            </div>
+            {/* Desktop: collapses or expands the menu */}
+            <button
+              onClick={() => setCollapsed(!collapsed)}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              data-tour="collapse-sidebar"
+              className="hidden rounded-lg p-2 text-slate-600 transition hover:bg-slate-100 lg:block"
+            >
+              <PanelLeft size={18} />
+            </button>
+
+            <h2 className="text-sm font-medium text-slate-700">{activePage}</h2>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-4">
-            <div className="relative">
-              <button
-                onClick={() => {
-                  setNotificationsOpen(!notificationsOpen);
-                  setProfileOpen(false);
-                }}
-                data-tour="notifications"
-                className="relative rounded-xl p-2.5 text-slate-500 transition hover:bg-slate-100"
-                aria-label="Notifications"
-              >
-                <Bell size={21} />
-                <span className="absolute right-2 top-2 h-2 w-2 rounded-full border-2 border-white bg-red-500" />
-              </button>
+          <div className="relative">
+            <button
+              onClick={() => setNotificationsOpen(!notificationsOpen)}
+              data-tour="notifications"
+              className="relative rounded-lg p-2 text-slate-600 transition hover:bg-slate-100"
+              aria-label="Notifications"
+            >
+              <Bell size={18} />
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full border-2 border-white bg-red-500" />
+            </button>
 
-              {notificationsOpen && (
-                <div className="absolute right-0 top-14 z-50 w-[300px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:w-[340px]">
-                  <div className="flex items-center justify-between border-b border-slate-100 p-4">
-                    <h3 className="font-semibold text-slate-900">
-                      Notifications
-                    </h3>
-                    <span className="text-xs text-blue-700">0 new</span>
+            {notificationsOpen && (
+              <div className="absolute right-0 top-12 z-50 w-[300px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:w-[340px]">
+                <div className="flex items-center justify-between border-b border-slate-100 p-4">
+                  <h3 className="font-semibold text-slate-900">Notifications</h3>
+                  <span className="text-xs text-blue-700">0 new</span>
+                </div>
+
+                <div className="divide-y divide-slate-100">
+                  <div className="p-6 text-center text-sm text-slate-400">
+                    No new notifications
                   </div>
-
-                  <div className="divide-y divide-slate-100">
-                    <div className="p-6 text-center text-sm text-slate-400">
-                      No new notifications
-                    </div>
-                  </div>
-
-                  <button className="w-full border-t border-slate-100 p-3 text-sm font-medium text-blue-700 hover:bg-blue-50">
-                    View all notifications
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Profile Menu */}
-            <div className="relative" data-tour="profile-menu">
-              <button
-                onClick={() => {
-                  setProfileOpen(!profileOpen);
-                  setNotificationsOpen(false);
-                }}
-                className="flex items-center gap-2 rounded-xl p-1.5 transition hover:bg-slate-100 sm:gap-3"
-              >
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-900 uppercase">
-                  {userInitial}
                 </div>
 
-                <div className="hidden text-left sm:block">
-                  <p className="text-sm font-semibold text-slate-800 truncate max-w-[120px]">
-                    {displayName}
-                  </p>
-                  {/* --- REPLACED ID WITH PLAN HERE --- */}
-                  <p className="text-[11px] text-slate-400 truncate max-w-[120px]">
-                    {userPlan}
-                  </p>
-                </div>
-
-                <ChevronDown
-                  size={16}
-                  className="hidden text-slate-400 sm:block"
-                />
-              </button>
-
-              {profileOpen && (
-                <div className="absolute right-0 top-14 z-50 w-56 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
-                  <div className="border-b border-slate-100 px-3 py-3">
-                    <p className="text-sm font-semibold text-slate-900 truncate">
-                      {displayName}
-                    </p>
-                    <p className="text-xs text-slate-400 truncate">
-                      {userEmail}
-                    </p>
-                  </div>
-
-                  <ProfileMenuItem
-                    icon={UserRound}
-                    label="My Profile"
-                    onClick={() => handleNavigation("Profile")}
-                  />
-                  <ProfileMenuItem
-                    icon={Settings}
-                    label="Account Settings"
-                    onClick={() => handleNavigation("Profile")}
-                  />
-                  <ProfileMenuItem
-                    icon={ShieldCheck}
-                    label="Security"
-                    onClick={() => handleNavigation("Profile")}
-                  />
-                </div>
-              )}
-            </div>
+                <button className="w-full border-t border-slate-100 p-3 text-sm font-medium text-blue-700 hover:bg-blue-50">
+                  View all notifications
+                </button>
+              </div>
+            )}
           </div>
         </header>
 
@@ -604,6 +617,7 @@ function DashboardContent() {
         </div>
       )}
     </div>
+    </ProfileGateProvider>
   );
 }
 

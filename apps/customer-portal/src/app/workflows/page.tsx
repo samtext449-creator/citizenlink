@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import WorkflowsPage from "./WorkflowsPage";
 import { SessionExpiryModal, useAuthSession } from "./useAuthSession";
+import { ProfileGateProvider, getProfileStatus } from "../../components/ProfileGate";
 
 // Standalone route: /workflows
 export default function WorkflowsRoute() {
@@ -32,7 +33,7 @@ export default function WorkflowsRoute() {
     "User";
 
   return (
-    <>
+    <ProfileGateProvider status={getProfileStatus(user)}>
       <WorkflowsPage
         userName={userName}
         onExit={() => router.push("/dashboard")}
@@ -48,6 +49,6 @@ export default function WorkflowsRoute() {
         onSignOut={signOut}
         onContinue={continueSession}
       />
-    </>
+    </ProfileGateProvider>
   );
 }

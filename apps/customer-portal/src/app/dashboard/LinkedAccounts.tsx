@@ -19,6 +19,7 @@ import {
   Briefcase,
   Check,
 } from "lucide-react";
+import { useProfileGate } from "../../components/ProfileGate";
 
 // --------------------------------------------------
 // Types
@@ -58,6 +59,9 @@ const today = () =>
 // --------------------------------------------------
 
 export default function LinkedAccountsPage() {
+  // Profile must be complete and approved before linking or verifying KRA accounts
+  const { ensureApproved } = useProfileGate();
+
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [dialog, setDialog] = useState(false);
   const [unlinkPin, setUnlinkPin] = useState<string | null>(null);
@@ -85,7 +89,14 @@ export default function LinkedAccountsPage() {
 
   const unlinking = accounts.find((a) => a.pin === unlinkPin) ?? null;
 
+  function openLinkDialog() {
+    if (!ensureApproved()) return;
+    setDialog(true);
+  }
+
   function verify(pin: string) {
+    if (!ensureApproved()) return;
+
     setVerifyingPin(pin);
     setTimeout(() => {
       setAccounts((prev) =>
@@ -130,7 +141,7 @@ export default function LinkedAccountsPage() {
           </p>
         </div>
         <button
-          onClick={() => setDialog(true)}
+          onClick={openLinkDialog}
           className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0B1B36] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
         >
           <Plus size={18} />
@@ -173,7 +184,7 @@ export default function LinkedAccountsPage() {
             Link a KRA account to start automating your filings.
           </p>
           <button
-            onClick={() => setDialog(true)}
+            onClick={openLinkDialog}
             className="mt-5 rounded-lg bg-[#0B1B36] px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
           >
             Link KRA account
@@ -230,7 +241,10 @@ export default function LinkedAccountsPage() {
                 <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
                   {a.status === "attention" ? (
                     <button
-                      onClick={() => { /* Trigger reauth logic if needed */ }}
+                      onClick={() => {
+                        if (!ensureApproved()) return;
+                        /* Trigger reauth logic if needed */
+                      }}
                       className="rounded-lg bg-[#0B1B36] px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
                     >
                       Re-authenticate
@@ -316,6 +330,9 @@ function LinkWizard({
   onSuccess: (account: Account) => void;
   existingPins: string[];
 }) {
+  // If the server says the profile is not approved, show the popup and close the wizard
+  const { handleBlocked } = useProfileGate();
+
   const [step, setStep] = useState<1 | 2 | 3>(1);
   
   // Step 1: Auth State
@@ -344,6 +361,11 @@ function LinkWizard({
       });
       const data = await res.json();
 
+      if (handleBlocked(res, data)) {
+        onClose();
+        return;
+      }
+
       if (!res.ok || !data.success) {
         throw new Error(data.message || "Invalid email or password.");
       }
@@ -351,6 +373,11 @@ function LinkWizard({
       // Fetch the available KRA accounts for this verified user
       const accountsRes = await fetch(`/api/taxflow/available-kra-pins?merchant_id=${data.merchant_id}`);
       const accountsData = await accountsRes.json();
+
+      if (handleBlocked(accountsRes, accountsData)) {
+        onClose();
+        return;
+      }
 
       if (!accountsRes.ok) {
         throw new Error("Could not fetch available KRA accounts.");
@@ -393,6 +420,12 @@ function LinkWizard({
       });
 
       const data = await res.json();
+
+      if (handleBlocked(res, data)) {
+        onClose();
+        return;
+      }
+
       if (!res.ok || !data.success) {
         throw new Error(data.message || "Failed to link account.");
       }

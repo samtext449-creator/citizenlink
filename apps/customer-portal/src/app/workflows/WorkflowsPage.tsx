@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useMemo } from "react";
+import { useProfileGate } from "../../components/ProfileGate";
 import {
   AlertCircle,
   ArrowRight,
@@ -704,6 +705,8 @@ export default function WorkflowsPage({
   onExit?: () => void;
   userName?: string;
 }) {
+  const { ensureApproved } = useProfileGate();
+
   // --- workspace / layout ---
   const [sidebarOpen, setSidebarOpen] = useState(true); // true = full sidebar, false = icon rail
   const [pane, setPane] = useState<Pane>("editor");
@@ -916,6 +919,8 @@ export default function WorkflowsPage({
 
   // ---- Workflow setup actions ----
   function startSetup(templateId: string, wf?: WorkflowItem) {
+    // Profile must be complete and approved before creating or activating a workflow
+    if (!ensureApproved()) return;
     setSetupData({ templateId, editingId: wf?.id });
   }
 
