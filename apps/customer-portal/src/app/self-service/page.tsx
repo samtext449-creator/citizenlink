@@ -150,12 +150,21 @@ const BADGE_STYLES: Record<Badge, string> = {
   SOON: "bg-slate-200 text-slate-500",
 };
 
+// First letters of the first two words, e.g. "Samuel Chaga" -> "SC"
+function getInitials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
 export default function SelfServicePage() {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [active, setActive] = useState<Service | null>(null);
+  const [user, setUser] = useState<any>(null);
 
-  // Make sure the user is signed in
+  // Make sure the user is signed in, and load their details for the profile badge
   useEffect(() => {
     (async () => {
       try {
@@ -164,6 +173,8 @@ export default function SelfServicePage() {
           router.replace(LOGIN_ROUTE);
           return;
         }
+        const data = await res.json().catch(() => null);
+        if (data?.success && data.data) setUser(data.data);
       } catch {
         /* stay on the page */
       } finally {
@@ -180,6 +191,13 @@ export default function SelfServicePage() {
     );
   }
 
+  const fullName =
+    user?.full_name ||
+    [user?.first_name, user?.last_name].filter(Boolean).join(" ");
+  const displayName =
+    fullName || user?.business_name || user?.email?.split("@")[0] || "User";
+  const userEmail = user?.email || "";
+
   return (
     <div className="min-h-screen bg-[#F7F9F8] text-slate-800">
       {/* Top bar */}
@@ -193,6 +211,25 @@ export default function SelfServicePage() {
         </button>
         <span className="h-4 w-px bg-slate-200" />
         <h2 className="text-sm font-medium text-slate-700">Self Service</h2>
+
+        {/* Profile badge (far right) */}
+        {user && (
+          <div className="ml-auto flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0B1B36] text-xs font-bold text-white">
+              {getInitials(displayName)}
+            </div>
+            <div className="hidden min-w-0 text-left leading-tight sm:block">
+              <p className="max-w-[180px] truncate text-sm font-semibold uppercase text-slate-800">
+                {displayName}
+              </p>
+              {userEmail && (
+                <p className="max-w-[180px] truncate text-xs text-slate-500">
+                  {userEmail}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
       <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-7 lg:p-8">
