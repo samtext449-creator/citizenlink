@@ -3,11 +3,10 @@
 import { Suspense, useState, useMemo, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Activity, AlertCircle, ArrowRight, BadgeCheck, Bell, CheckCircle2, ChevronDown, CircleHelp, Clock3, CreditCard, FileCheck2, FileText, FolderOpen, House, Link2, LogOut, PanelLeft, Plus, Settings, ShieldCheck, UserRound, Workflow, X, Filter, Search, TrendingUp,
+  Activity, AlertCircle, ArrowRight, BadgeCheck, Bell, CheckCircle2, ChevronDown, CircleHelp, Clock3, CreditCard, FileCheck2, FileText, FolderOpen, House, LayoutGrid, Link2, LogOut, PanelLeft, Plus, Settings, ShieldCheck, UserRound, Workflow, X, Filter, Search, TrendingUp,
 } from "lucide-react";
 import MySubscriptionPage from "./MySubscription";
 import MyTaxProfilePage from "./MyTaxProfile";
-import KRAVerificationPage from "./KRAVerification";
 import SubmissionsPage from "./Submissions";
 import LinkedAccountsPage from "./LinkedAccounts";
 import ProfilePage from "./Profile";
@@ -23,7 +22,7 @@ const navigation = [
   { name: "Overview", icon: House },
   { name: "Workflows", icon: Workflow },
   { name: "My Tax Profile", icon: FileText },
-  { name: "KRA Verification", icon: BadgeCheck },
+  { name: "Self Service", icon: LayoutGrid },
   { name: "My Submissions", icon: FileCheck2 },
   { name: "Linked Accounts", icon: Link2 },
   { name: "My Subscription", icon: CreditCard },
@@ -60,8 +59,9 @@ function DashboardContent() {
   // Opens the page named in the URL, e.g. /dashboard?page=My Subscription.
   // "Workflows" is its own route (/workflows), so it is never shown here.
   const [activePage, setActivePage] = useState(() => {
-    const p = searchParams.get("page");
-    return p && p !== "Workflows" && navigation.some((n) => n.name === p)
+    const raw = searchParams.get("page");
+    const p = raw === "KRA Verification" ? "Self Service" : raw;
+    return p && p !== "Workflows" && p !== "Self Service" && navigation.some((n) => n.name === p)
       ? p
       : "Overview";
   });
@@ -222,7 +222,10 @@ function DashboardContent() {
     }
   }
 
-  function handleNavigation(name: string) {
+  function handleNavigation(requested: string) {
+    // "KRA Verification" was renamed to "Self Service"
+    const name = requested === "KRA Verification" ? "Self Service" : requested;
+
     setMobileOpen(false);
     setProfileOpen(false);
     setNotificationsOpen(false);
@@ -230,6 +233,12 @@ function DashboardContent() {
     // Workflows lives on its own page (src/app/workflows)
     if (name === "Workflows") {
       router.push("/workflows");
+      return;
+    }
+
+    // Self Service lives on its own page (src/app/self-service)
+    if (name === "Self Service") {
+      router.push("/self-service");
       return;
     }
 
@@ -577,8 +586,6 @@ function DashboardContent() {
             <DashboardHome onNavigate={handleNavigation} user={user} />
           ) : activePage === "My Tax Profile" ? (
             <MyTaxProfilePage onNavigate={handleNavigation} />
-          ) : activePage === "KRA Verification" ? (
-            <KRAVerificationPage />
           ) : activePage === "My Submissions" ? (
             <SubmissionsPage
               onGoToPricing={() => handleNavigation("My Subscription")}
@@ -999,17 +1006,10 @@ function DashboardHome({
                       <p className="text-sm font-medium text-slate-900 mb-1">
                         No submissions yet
                       </p>
-                      <p className="text-xs text-slate-500 mb-6 max-w-sm mx-auto">
+                      <p className="text-xs text-slate-500 max-w-sm mx-auto">
                         You haven't made any submissions yet. Once you complete
                         a workflow, your filings will appear here.
                       </p>
-                      <button
-                        onClick={() => onNavigate("Workflows")}
-                        className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-800"
-                      >
-                        <Plus size={14} />
-                        Create Workflow
-                      </button>
                     </div>
                   </td>
                 </tr>

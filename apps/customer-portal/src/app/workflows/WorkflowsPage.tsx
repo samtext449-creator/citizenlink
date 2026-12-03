@@ -114,7 +114,6 @@ const QUICK_PROMPTS = [
   "File my monthly nil returns",
   "Automate rental income tax",
   "Calculate VAT from my sales",
-  "Prepare PAYE from payroll",
 ];
 
 // --------------------------------------------------
@@ -240,6 +239,50 @@ const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 function threadTitle(text: string) {
   const t = text.trim().replace(/\s+/g, " ");
   return t.length > 32 ? `${t.slice(0, 32)}…` : t;
+}
+
+// --------------------------------------------------
+// Typing headline (plays on page load / refresh / returning home)
+// --------------------------------------------------
+
+function TypingHeadline({ name }: { name: string }) {
+  const full = `What do you want to automate ${name}?`;
+  const [count, setCount] = useState(0);
+
+  useEffect(() => {
+    setCount(0);
+    const t = setInterval(() => {
+      setCount((c) => {
+        if (c >= full.length) {
+          clearInterval(t);
+          return c;
+        }
+        return c + 1;
+      });
+    }, 55);
+    return () => clearInterval(t);
+  }, [full]);
+
+  const typed = full.slice(0, count);
+  const start = full.indexOf("automate");
+  const end = start + "automate".length;
+  const done = count >= full.length;
+
+  return (
+    <span className="relative block">
+      {/* invisible full text reserves the space so the layout doesn't jump while typing */}
+      <span className="invisible block" aria-hidden>{full}</span>
+      <span className="absolute inset-0 block">
+        {typed.slice(0, start)}
+        <span style={{ color: ACCENT }}>{typed.slice(start, end)}</span>
+        {typed.slice(end)}
+        <span
+          className={`ml-0.5 inline-block h-[0.85em] w-[3px] align-[-0.08em] ${done ? "animate-pulse" : ""}`}
+          style={{ backgroundColor: INK }}
+        />
+      </span>
+    </span>
+  );
 }
 
 // --------------------------------------------------
@@ -706,6 +749,9 @@ export default function WorkflowsPage({
   userName?: string;
 }) {
   const { ensureApproved } = useProfileGate();
+
+  // "SAMUEL" -> "Samuel"
+  const displayName = userName.charAt(0).toUpperCase() + userName.slice(1).toLowerCase();
 
   // --- workspace / layout ---
   const [sidebarOpen, setSidebarOpen] = useState(true); // true = full sidebar, false = icon rail
@@ -1245,9 +1291,12 @@ export default function WorkflowsPage({
               {/* Hero */}
               <section className="px-1 pt-24">
                 <div className="mx-auto max-w-[700px]">
-                  <p className="text-center text-sm" style={{ color: MUTED }}>Welcome back, {userName}</p>
-                  <h1 className="mt-3 text-center text-[34px] font-medium leading-tight tracking-[-0.015em] sm:text-[44px]" style={{ color: INK }}>
-                    What do you want to <span style={{ color: ACCENT }}>automate?</span>
+                  <h1
+                    aria-label={`What do you want to automate ${displayName}?`}
+                    className="text-center text-[34px] font-medium leading-tight tracking-[-0.015em] sm:text-[44px]"
+                    style={{ color: INK }}
+                  >
+                    <TypingHeadline name={displayName} />
                   </h1>
 
                   <div className="mt-9">
@@ -1272,10 +1321,6 @@ export default function WorkflowsPage({
                       </button>
                     ))}
                   </div>
-
-                  <p className="mt-4 text-center text-xs" style={{ color: MUTED }}>
-                    Solora AI can make mistakes. Please double-check before you activate anything.
-                  </p>
                 </div>
               </section>
 
@@ -1430,13 +1475,6 @@ export default function WorkflowsPage({
                       <p className="mx-auto mt-1 max-w-sm text-sm" style={{ color: MUTED }}>
                         Describe what you need in the box above or pick a template to set up your first automation.
                       </p>
-                      <button
-                        onClick={() => railRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
-                        className="mt-4 rounded px-4 py-2 text-sm font-semibold transition hover:bg-[#F1F5F9]"
-                        style={{ border: `1px solid ${BORDER}`, color: INK }}
-                      >
-                        Browse templates
-                      </button>
                     </div>
                   ) : (
                     <div>

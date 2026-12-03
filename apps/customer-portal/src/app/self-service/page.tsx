@@ -1,10 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { AlertCircle, CheckCircle2, Loader2, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { AlertCircle, ArrowLeft, CheckCircle2, Loader2, X } from "lucide-react";
+
+const DASHBOARD_ROUTE = "/dashboard";
+const LOGIN_ROUTE = "/login";
 
 // --------------------------------------------------
-// KRA Verification: list of KRA services
+// Self Service: list of KRA services
 // Available services open a small form. "Soon" services are locked.
 // --------------------------------------------------
 type Badge = "FREE" | "NEW" | "SOON";
@@ -146,63 +150,105 @@ const BADGE_STYLES: Record<Badge, string> = {
   SOON: "bg-slate-200 text-slate-500",
 };
 
-export default function KRAVerificationPage() {
+export default function SelfServicePage() {
+  const router = useRouter();
+  const [ready, setReady] = useState(false);
   const [active, setActive] = useState<Service | null>(null);
 
+  // Make sure the user is signed in
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch("/api/auth/me", { cache: "no-store" });
+        if (res.status === 401) {
+          router.replace(LOGIN_ROUTE);
+          return;
+        }
+      } catch {
+        /* stay on the page */
+      } finally {
+        setReady(true);
+      }
+    })();
+  }, [router]);
+
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F9F8]">
+        <Loader2 className="animate-spin text-slate-400" size={26} />
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-6">
-      <section>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          KRA Verification
-        </h1>
-        <p className="mt-2 text-sm text-slate-500">
-          Check and verify your tax details with KRA.
-        </p>
-      </section>
+    <div className="min-h-screen bg-[#F7F9F8] text-slate-800">
+      {/* Top bar */}
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md sm:px-6">
+        <button
+          onClick={() => router.push(DASHBOARD_ROUTE)}
+          className="inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+        >
+          <ArrowLeft size={17} />
+          Back to dashboard
+        </button>
+        <span className="h-4 w-px bg-slate-200" />
+        <h2 className="text-sm font-medium text-slate-700">Self Service</h2>
+      </header>
 
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {SERVICES.map((service) => {
-          const soon = service.badge === "SOON";
+      <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-7 lg:p-8">
+        <section>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Self Service
+          </h1>
+          <p className="mt-2 text-sm text-slate-500">
+            Check and verify your tax details with KRA.
+          </p>
+        </section>
 
-          return (
-            <button
-              key={service.id}
-              type="button"
-              disabled={soon}
-              onClick={() => setActive(service)}
-              className={`rounded-xl border p-5 text-left transition ${
-                soon
-                  ? "cursor-not-allowed border-dashed border-slate-200 bg-slate-50/70"
-                  : `${service.card} shadow-sm hover:-translate-y-0.5 hover:shadow-md`
-              }`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <h3
-                  className={`text-[15px] font-bold leading-snug ${
-                    soon ? "text-slate-400" : "text-slate-900"
-                  }`}
-                >
-                  {service.title}
-                </h3>
-                <span
-                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                    BADGE_STYLES[service.badge]
-                  }`}
-                >
-                  {service.badge}
-                </span>
-              </div>
-              <p
-                className={`mt-2 text-xs ${
-                  soon ? "text-slate-400" : "text-slate-600"
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {SERVICES.map((service) => {
+            const soon = service.badge === "SOON";
+
+            return (
+              <button
+                key={service.id}
+                type="button"
+                disabled={soon}
+                onClick={() => setActive(service)}
+                className={`rounded-xl border p-5 text-left transition ${
+                  soon
+                    ? "cursor-not-allowed border-dashed border-slate-200 bg-slate-50/70"
+                    : `${service.card} shadow-sm hover:-translate-y-0.5 hover:shadow-md`
                 }`}
               >
-                {service.description}
-              </p>
-            </button>
-          );
-        })}
-      </section>
+                <div className="flex items-start justify-between gap-3">
+                  <h3
+                    className={`text-[15px] font-bold leading-snug ${
+                      soon ? "text-slate-400" : "text-slate-900"
+                    }`}
+                  >
+                    {service.title}
+                  </h3>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                      BADGE_STYLES[service.badge]
+                    }`}
+                  >
+                    {service.badge}
+                  </span>
+                </div>
+                <p
+                  className={`mt-2 text-xs ${
+                    soon ? "text-slate-400" : "text-slate-600"
+                  }`}
+                >
+                  {service.description}
+                </p>
+              </button>
+            );
+          })}
+        </section>
+      </main>
 
       {active && (
         <ServiceModal service={active} onClose={() => setActive(null)} />
