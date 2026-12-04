@@ -2,8 +2,10 @@
 
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useProfileGate } from "../../components/ProfileGate";
+import { MarkdownText, CopyButton } from "../../components/ChatMarkdown";
 import {
   AlertCircle,
+  ArrowDown,
   ArrowRight,
   ArrowUp,
   Bookmark,
@@ -343,55 +345,6 @@ function PromptBox({
       </div>
     </div>
   );
-}
-
-// --------------------------------------------------
-// Rich text for assistant replies (bullets, numbers, **bold**)
-// --------------------------------------------------
-
-function inline(s: string) {
-  return s.split(/(\*\*[^*]+\*\*)/g).map((p, i) =>
-    p.startsWith("**") && p.endsWith("**") && p.length > 4 ? (
-      <strong key={i} className="font-semibold">{p.slice(2, -2)}</strong>
-    ) : (
-      p
-    )
-  );
-}
-
-function RichText({ text }: { text: string }) {
-  const out: React.ReactNode[] = [];
-  const cur: { v: { ordered: boolean; items: string[] } | null } = { v: null };
-
-  const flush = () => {
-    const l = cur.v;
-    if (!l) return;
-    const Tag = l.ordered ? "ol" : "ul";
-    out.push(
-      <Tag key={out.length} className={`${l.ordered ? "list-decimal" : "list-disc"} space-y-1 pl-5`}>
-        {l.items.map((it, i) => (<li key={i}>{inline(it)}</li>))}
-      </Tag>
-    );
-    cur.v = null;
-  };
-
-  text.split("\n").forEach((line) => {
-    const b = line.match(/^\s*[-*•]\s+(.*)$/);
-    const n = line.match(/^\s*\d+[.)]\s+(.*)$/);
-    if (b || n) {
-      const ordered = !!n;
-      const item = (n ?? b)![1];
-      if (cur.v && cur.v.ordered !== ordered) flush();
-      if (!cur.v) cur.v = { ordered, items: [] };
-      cur.v.items.push(item);
-    } else {
-      flush();
-      if (line.trim()) out.push(<p key={out.length}>{inline(line)}</p>);
-    }
-  });
-  flush();
-
-  return <div className="space-y-3">{out}</div>;
 }
 
 // --------------------------------------------------
@@ -807,6 +760,19 @@ export default function WorkflowsPage({
   const chatPromptRef = useRef<HTMLTextAreaElement>(null);
   threadsRef.current = threads;
 
+  // scroll behaviour of the chat list
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true); // true while the user is at (or near) the bottom
+  const [showJump, setShowJump] = useState(false);
+
+  function onChatScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const far = el.scrollHeight - el.scrollTop - el.clientHeight > 120;
+    stickRef.current = !far;
+    setShowJump(far);
+  }
+
   // --- workflows (unchanged section) ---
   const [workflows, setWorkflows] = useState<WorkflowItem[]>(initialWorkflows);
   const [tab, setTab] = useState<Tab>("all");
@@ -847,8 +813,11 @@ export default function WorkflowsPage({
     return () => clearTimeout(timer);
   }, []);
 
+  // Follow new messages only while the user is at the bottom
   useEffect(() => {
-    if (view === "chat") endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    if (view === "chat" && stickRef.current) {
+      endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
   }, [threads, pendingIds, view, activeId]);
 
   function updateRail() {
@@ -879,6 +848,7 @@ export default function WorkflowsPage({
     if (!trimmed || pendingRef.current.has(threadId)) return;
 
     pendingRef.current.add(threadId);
+    stickRef.current = true;
     const startedAt = Date.now();
     const elapsed = () => Math.max(1, Math.round((Date.now() - startedAt) / 1000));
     setPendingIds((p) => [...p, threadId]);
@@ -959,6 +929,8 @@ export default function WorkflowsPage({
   }
 
   function openThread(id: string) {
+    stickRef.current = true;
+    setShowJump(false);
     setActiveId(id);
     setView("chat");
     setSidebarOpen(false);
@@ -1256,47 +1228,63 @@ export default function WorkflowsPage({
                 className={`${split ? `${mobileChat ? "flex" : "hidden"} lg:flex lg:w-[400px] lg:shrink-0` : "flex"} min-h-0 w-full flex-col bg-white`}
                 style={split ? { borderRight: `1px solid ${LINE}` } : undefined}
               >
-                <div className="flex-1 overflow-y-auto">
-                  <div className={`space-y-5 px-4 py-5 ${split ? "" : "mx-auto w-full max-w-[760px]"}`}>
-                    {active.messages.map((m) =>
-                      m.role === "user" ? (
-                        <div key={m.id} className="flex justify-end">
-                          <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-[14px]" style={{ backgroundColor: "#F1F3F5", color: INK }}>
-                            {m.text}
-                          </div>
-                        </div>
-                      ) : (
-                        <div key={m.id} className="text-[14px] leading-relaxed text-slate-800">
-                          {m.seconds && (
-                            <p className="mb-2 text-[13px]" style={{ color: MUTED }}>
-                              Worked for <strong className="font-semibold" style={{ color: "#334155" }}>{m.seconds}s</strong>
-                            </p>
-                          )}
-                          <RichText text={m.text} />
-                          {m.actions && m.actions.length > 0 && (
-                            <div className="mt-3 flex flex-wrap gap-2">
-                              {m.actions.map((a) => (
-                                <button
-                                  key={a.label}
-                                  onClick={() => runAction(a)}
-                                  className="inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-[13px] font-semibold text-white transition hover:opacity-90"
-                                  style={{ backgroundColor: INK }}
-                                >
-                                  {a.label} <ArrowRight size={13} />
-                                </button>
-                              ))}
+                <div className="relative min-h-0 flex-1">
+                  <div ref={scrollRef} onScroll={onChatScroll} className="h-full overflow-y-auto">
+                    <div className={`space-y-7 px-4 py-6 ${split ? "" : "mx-auto w-full max-w-[780px]"}`}>
+                      {active.messages.map((m) =>
+                        m.role === "user" ? (
+                          <div key={m.id} className="flex justify-end">
+                            <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-[16px] leading-relaxed" style={{ backgroundColor: "#F1F3F5", color: INK }}>
+                              {m.text}
                             </div>
-                          )}
-                        </div>
-                      )
-                    )}
+                          </div>
+                        ) : (
+                          <div key={m.id}>
+                            {m.seconds && (
+                              <p className="mb-3 text-[13px]" style={{ color: MUTED }}>
+                                Worked for <strong className="font-semibold" style={{ color: "#334155" }}>{m.seconds}s</strong>
+                              </p>
+                            )}
+                            <MarkdownText text={m.text} />
+                            {m.actions && m.actions.length > 0 && (
+                              <div className="mt-4 flex flex-wrap gap-2">
+                                {m.actions.map((a) => (
+                                  <button
+                                    key={a.label}
+                                    onClick={() => runAction(a)}
+                                    className="inline-flex items-center gap-2 rounded-md px-3.5 py-2 text-[14px] font-semibold text-white transition hover:opacity-90"
+                                    style={{ backgroundColor: INK }}
+                                  >
+                                    {a.label} <ArrowRight size={14} />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            <div className="mt-3 flex items-center">
+                              <CopyButton text={m.text} label="Copy reply" />
+                            </div>
+                          </div>
+                        )
+                      )}
 
-                    {pending && activeSince && <WorkingIndicator since={activeSince} />}
-                    <div ref={endRef} />
+                      {pending && activeSince && <WorkingIndicator since={activeSince} />}
+                      <div ref={endRef} />
+                    </div>
                   </div>
+
+                  {showJump && (
+                    <button
+                      onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })}
+                      aria-label="Scroll to bottom"
+                      className="absolute bottom-3 left-1/2 flex h-9 w-9 -translate-x-1/2 items-center justify-center rounded-full bg-white shadow-md transition hover:bg-slate-50"
+                      style={{ border: `1px solid ${BORDER}`, color: INK }}
+                    >
+                      <ArrowDown size={17} />
+                    </button>
+                  )}
                 </div>
 
-                <div className={`px-3 pb-3 pt-1 ${split ? "" : "mx-auto w-full max-w-[760px]"}`}>
+                <div className={`px-3 pb-3 pt-1 ${split ? "" : "mx-auto w-full max-w-[780px]"}`}>
                   <PromptBox
                     value={chatInput}
                     onChange={setChatInput}
