@@ -25,7 +25,6 @@ import {
   FolderOpen,
   Home as HomeIcon,
   Landmark,
-  Loader,
   Loader2,
   Lock,
   Mail,
@@ -60,15 +59,17 @@ type WorkflowItem = {
   nextRun: string;
 };
 
+// Static catalogue used by the template cards and the setup screens.
+// This will be served by the Workflow Template Engine once it is connected.
 const TEMPLATES = [
-  { id: "nil", name: "Automate Nil Returns", service: "Nil Returns", price: 200, schedule: "Monthly · due by the 20th", obligation: "Nil Returns", description: "Automate monthly nil return filing for taxpayers with no income to declare.", keywords: ["nil", "nil return", "nil returns", "no income", "zero income", "monthly return"], source: { label: "Confirm no income", desc: "Confirms there is no income to declare for the period.", icon: FileText } },
-  { id: "tot", name: "Automate Turnover Tax", service: "Turnover Tax", price: 300, schedule: "Monthly · due by the 20th", obligation: "Turnover Tax", description: "Manage turnover tax filing for eligible small businesses.", keywords: ["turnover", "tot", "sales tax", "small business"], source: { label: "Read sales sheet", desc: "Reads your monthly sales from your sales sheet.", icon: FileSpreadsheet } },
-  { id: "paye", name: "Automate PAYE", service: "PAYE", price: 400, schedule: "Monthly · due by the 9th", obligation: "PAYE", description: "Automate PAYE returns for your employees.", keywords: ["paye", "payroll", "employee", "employees", "salary", "salaries"], source: { label: "Read payroll sheet", desc: "Reads employee pay from your payroll sheet.", icon: FileSpreadsheet } },
-  { id: "vat", name: "Automate VAT", service: "VAT", price: 600, schedule: "Monthly · due by the 20th", obligation: "VAT", description: "Prepare and submit VAT returns on schedule.", keywords: ["vat", "value added", "purchases"], source: { label: "Read sales & purchases", desc: "Reads sales and purchase records for the period.", icon: FileSpreadsheet } },
-  { id: "itr", name: "Automate Income Tax", service: "Income Tax", price: 250, schedule: "Annual · due by 30 June", obligation: "Income Tax", description: "File your annual Individual Income Tax return.", keywords: ["income tax", "itr", "annual return", "individual", "p9"], source: { label: "Gather income documents", desc: "Collects your P9 and other income documents.", icon: FileText } },
-  { id: "mri", name: "Automate Rental Income", service: "Rental Income", price: 250, schedule: "Monthly · due by the 20th", obligation: "Rental Income", description: "File Monthly Rental Income tax for your properties.", keywords: ["rent", "rental", "mri", "landlord", "property", "tenant", "tenants"], source: { label: "Read rent records", desc: "Reads rent collected from your rent records.", icon: FileSpreadsheet } },
-  { id: "wht", name: "Automate Withholding Tax", service: "Withholding Tax", price: 350, schedule: "Monthly · due by the 20th", obligation: "Withholding Tax", description: "Compute and file Withholding Tax on payments to suppliers.", keywords: ["withholding", "wht", "supplier", "suppliers"], source: { label: "Read supplier payments", desc: "Reads payments made to suppliers in the period.", icon: FileSpreadsheet } },
-  { id: "cit", name: "Automate Corporation Tax", service: "Corporation Tax", price: 700, schedule: "Quarterly · due on the 20th", obligation: "Corporation Tax", description: "Manage Corporation Tax instalments for your company.", keywords: ["corporation", "corporate", "company", "instalment", "installment", "cit"], source: { label: "Read company accounts", desc: "Reads your company accounts to estimate the instalment.", icon: FileSpreadsheet } },
+  { id: "nil", name: "Automate Nil Returns", service: "Nil Returns", price: 200, schedule: "Monthly · due by the 20th", obligation: "Nil Returns" },
+  { id: "tot", name: "Automate Turnover Tax", service: "Turnover Tax", price: 300, schedule: "Monthly · due by the 20th", obligation: "Turnover Tax" },
+  { id: "paye", name: "Automate PAYE", service: "PAYE", price: 400, schedule: "Monthly · due by the 9th", obligation: "PAYE" },
+  { id: "vat", name: "Automate VAT", service: "VAT", price: 600, schedule: "Monthly · due by the 20th", obligation: "VAT" },
+  { id: "itr", name: "Automate Income Tax", service: "Income Tax", price: 250, schedule: "Annual · due by 30 June", obligation: "Income Tax" },
+  { id: "mri", name: "Automate Rental Income", service: "Rental Income", price: 250, schedule: "Monthly · due by the 20th", obligation: "Rental Income" },
+  { id: "wht", name: "Automate Withholding Tax", service: "Withholding Tax", price: 350, schedule: "Monthly · due by the 20th", obligation: "Withholding Tax" },
+  { id: "cit", name: "Automate Corporation Tax", service: "Corporation Tax", price: 700, schedule: "Quarterly · due on the 20th", obligation: "Corporation Tax" },
 ];
 
 const INTEGRATIONS: Record<string, { label: string; icon: React.ElementType; color: string }> = {
@@ -134,6 +135,8 @@ type Msg = {
   text: string;
   actions?: AgentAction[];
   seconds?: number;
+  /** Workflow design sent by Solora (from the Workflow Template Engine) */
+  workflow?: WorkflowDesign;
 };
 
 type Thread = {
@@ -143,7 +146,7 @@ type Thread = {
   messages: Msg[];
 };
 
-type AgentReply = { text: string; actions?: AgentAction[]; agent?: string; model?: string };
+type AgentReply = { text: string; actions?: AgentAction[]; agent?: string; model?: string; workflow?: WorkflowDesign };
 
 interface ApiResponse<T = any> {
   success?: boolean;
@@ -202,6 +205,7 @@ async function sendChatMessage(message: string, sessionId: string): Promise<Agen
     model?: string;
     provider?: string;
     actions?: AgentAction[];
+    workflow?: unknown;
   }>(response);
 
   if (!response.ok || !result.success) {
@@ -217,6 +221,7 @@ async function sendChatMessage(message: string, sessionId: string): Promise<Agen
     agent: result.data.agent,
     model: result.data.model,
     actions: result.data.actions,
+    workflow: parseDesign(result.data.workflow),
   };
 }
 
@@ -304,7 +309,7 @@ function PromptBox({
   disabled?: boolean;
   placeholder: string;
   rows?: number;
-  inputRef?: React.RefObject<HTMLTextAreaElement>;
+  inputRef?: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   return (
     <div
@@ -390,89 +395,137 @@ function RichText({ text }: { text: string }) {
 }
 
 // --------------------------------------------------
-// Which tax automation is this conversation about?
+// Workflow design (Editor and Preview tabs)
+// The design comes from the Workflow Template Engine, through Solora's reply.
+// Nothing here is hard-coded per tax type: the page only draws what it is sent.
 // --------------------------------------------------
 
-type Tpl = (typeof TEMPLATES)[number];
+type DesignNode = {
+  id: string;
+  kind?: "trigger" | "step" | "agent";
+  label: string;
+  description?: string;
+  icon?: string;
+  x?: number;
+  y?: number;
+  tools?: { label: string; icon?: string }[];
+};
 
-function matchTemplate(text: string): Tpl | null {
-  const q = text.toLowerCase();
-  let best: Tpl | null = null;
-  let bestScore = 0;
-  for (const t of TEMPLATES) {
-    let score = 0;
-    if (q.includes(t.service.toLowerCase())) score += 3;
-    for (const k of t.keywords) {
-      const re = new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`);
-      if (re.test(q)) score += 2;
-    }
-    if (score > bestScore) {
-      best = t;
-      bestScore = score;
-    }
-  }
-  return best;
+type WorkflowDesign = {
+  templateId: string;
+  name: string;
+  summary?: string;
+  schedule?: string;
+  price?: number;
+  requires?: string;
+  nodes: DesignNode[];
+  edges: [string, string][];
+};
+
+// Icon names the engine can use in a node
+const DESIGN_ICONS: Record<string, React.ElementType> = {
+  schedule: CalendarClock,
+  spreadsheet: FileSpreadsheet,
+  document: FileText,
+  ai: WorkflowIcon,
+  branch: GitBranch,
+  tax: Landmark,
+  email: Mail,
+  calculator: Calculator,
+  memory: Database,
+  drive: FolderOpen,
+};
+const iconFor = (key?: string): React.ElementType => (key && DESIGN_ICONS[key]) || FileText;
+
+// Accept only a well-formed design; anything else is ignored
+function parseDesign(raw: any): WorkflowDesign | undefined {
+  if (!raw || typeof raw.templateId !== "string" || typeof raw.name !== "string") return undefined;
+  if (!Array.isArray(raw.nodes) || raw.nodes.length === 0 || !Array.isArray(raw.edges)) return undefined;
+  const nodes = raw.nodes.filter((n: any) => n && typeof n.id === "string" && typeof n.label === "string");
+  if (nodes.length === 0) return undefined;
+  const ids = new Set(nodes.map((n: any) => n.id));
+  const edges = raw.edges.filter(
+    (e: any) => Array.isArray(e) && e.length === 2 && ids.has(e[0]) && ids.has(e[1])
+  ) as [string, string][];
+  return { ...raw, nodes, edges };
 }
 
-// Latest user message that names a tax wins, then Solora's own replies
-function detectTemplate(msgs: Msg[]): Tpl | null {
-  for (const role of ["user", "assistant"] as const) {
-    for (let i = msgs.length - 1; i >= 0; i--) {
-      if (msgs[i].role !== role) continue;
-      const t = matchTemplate(msgs[i].text);
-      if (t) return t;
-    }
+// The newest design Solora sent in this conversation
+function latestDesign(msgs: Msg[]): WorkflowDesign | null {
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    if (msgs[i].role === "assistant" && msgs[i].workflow) return msgs[i].workflow!;
   }
   return null;
 }
 
-// --------------------------------------------------
-// Workflow design (Editor tab)
-// --------------------------------------------------
-
-type FlowNode = {
-  id: string;
+type Placed = DesignNode & {
   kind: "trigger" | "step" | "agent";
-  label: string;
-  desc: string;
-  icon: React.ElementType;
   cx: number;
   cy: number;
   w: number;
   h: number;
 };
 
-const AGENT_TOOLS: { label: string; icon: React.ElementType }[] = [
-  { label: "Tax calculator", icon: Calculator },
-  { label: "KRA iTax lookup", icon: Landmark },
-  { label: "Documents", icon: FileText },
-  { label: "Memory", icon: Database },
-];
-
-function buildFlow(tpl: Tpl) {
+// Positions come from the engine when it sends x and y for every node.
+// Otherwise nodes are arranged in columns by how far they are from the start.
+function layoutDesign(design: WorkflowDesign) {
   const S = 64;
-  const nodes: FlowNode[] = [
-    { id: "trigger", kind: "trigger", label: "Filing schedule", desc: `Starts the workflow automatically. ${tpl.schedule}.`, icon: CalendarClock, cx: 90, cy: 190, w: S, h: S },
-    { id: "data", kind: "step", label: tpl.source.label, desc: tpl.source.desc, icon: tpl.source.icon, cx: 270, cy: 110, w: S, h: S },
-    { id: "ai", kind: "agent", label: `Prepare ${tpl.service}`, desc: "Solara AI reads the data, works out the return and checks it before anything is filed.", icon: WorkflowIcon, cx: 500, cy: 190, w: 190, h: S },
-    { id: "check", kind: "step", label: "Ready to file?", desc: "Continues only when the return passes checks and filing is authorized.", icon: GitBranch, cx: 740, cy: 190, w: S, h: S },
-    { id: "file", kind: "step", label: "File on KRA iTax", desc: `Submits the ${tpl.service} return using your verified KRA PIN.`, icon: Landmark, cx: 920, cy: 110, w: S, h: S },
-    { id: "email", kind: "step", label: "Email receipt", desc: "Sends you the acknowledgement receipt.", icon: Mail, cx: 920, cy: 270, w: S, h: S },
-    { id: "save", kind: "step", label: "Save receipt", desc: "Stores the receipt on your Documents page.", icon: FileText, cx: 1100, cy: 110, w: S, h: S },
-  ];
-  const edges: [string, string][] = [
-    ["trigger", "data"],
-    ["data", "ai"],
-    ["ai", "check"],
-    ["check", "file"],
-    ["check", "email"],
-    ["file", "save"],
-  ];
-  return { nodes, edges, w: 1190, h: 370 };
+  const base = design.nodes.map((n) => {
+    const kind = n.kind ?? "step";
+    return { ...n, kind, w: kind === "agent" ? 190 : S, h: S };
+  });
+
+  const explicit = base.every((n) => typeof n.x === "number" && typeof n.y === "number");
+  let nodes: Placed[];
+  let w: number;
+  let h: number;
+
+  if (explicit) {
+    nodes = base.map((n) => ({ ...n, cx: n.x as number, cy: n.y as number }));
+    w = Math.max(...nodes.map((n) => n.cx + n.w / 2)) + 60;
+    h = Math.max(...nodes.map((n) => n.cy + n.h / 2)) + 120;
+  } else {
+    const incoming: Record<string, string[]> = {};
+    base.forEach((n) => (incoming[n.id] = []));
+    design.edges.forEach(([a, b]) => incoming[b].push(a));
+
+    const layer: Record<string, number> = {};
+    const depth = (id: string, trail: string[]): number => {
+      if (layer[id] !== undefined) return layer[id];
+      if (trail.includes(id)) return 0; // guard against loops
+      const ins = incoming[id];
+      layer[id] = ins.length ? Math.max(...ins.map((p) => depth(p, [...trail, id]))) + 1 : 0;
+      return layer[id];
+    };
+    base.forEach((n) => depth(n.id, []));
+
+    const columns: (typeof base)[] = [];
+    base.forEach((n) => {
+      (columns[layer[n.id]] ||= []).push(n);
+    });
+
+    const ROW = 150;
+    const GAP = 110;
+    const tallest = Math.max(...columns.filter(Boolean).map((c) => c.length));
+    h = Math.max(370, tallest * ROW + 130);
+
+    nodes = [];
+    let x = 30;
+    columns.filter(Boolean).forEach((col) => {
+      const colW = Math.max(...col.map((n) => n.w));
+      col.forEach((n, i) => {
+        nodes.push({ ...n, cx: x + colW / 2, cy: h / 2 + (i - (col.length - 1) / 2) * ROW });
+      });
+      x += colW + GAP;
+    });
+    w = x - GAP + 60;
+  }
+
+  return { nodes, edges: design.edges, w: Math.max(w, 400), h };
 }
 
-function FlowCanvas({ tpl }: { tpl: Tpl }) {
-  const flow = useMemo(() => buildFlow(tpl), [tpl]);
+function FlowCanvas({ design }: { design: WorkflowDesign }) {
+  const flow = useMemo(() => layoutDesign(design), [design]);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const [sel, setSel] = useState<string | null>(null);
@@ -487,11 +540,13 @@ function FlowCanvas({ tpl }: { tpl: Tpl }) {
     return () => ro.disconnect();
   }, [flow.w]);
 
-  useEffect(() => setSel(null), [tpl.id]);
+  useEffect(() => setSel(null), [design]);
 
   const byId = Object.fromEntries(flow.nodes.map((n) => [n.id, n]));
   const selected = sel ? byId[sel] : null;
-  const agent = byId["ai"];
+
+  // small tool slots under a node, spaced 42px apart and centred on it
+  const slotX = (n: Placed, i: number) => n.cx - (((n.tools?.length ?? 1) - 1) * 42) / 2 + i * 42;
 
   return (
     <div className="relative min-h-0 flex-1">
@@ -524,20 +579,22 @@ function FlowCanvas({ tpl }: { tpl: Tpl }) {
                   </g>
                 );
               })}
-              {AGENT_TOOLS.map((_, i) => {
-                const x = agent.cx - 63 + i * 42;
-                const y = agent.cy + agent.h / 2;
-                return (
-                  <g key={i}>
-                    <line x1={x} y1={y} x2={x} y2={y + 30} stroke="#BDBDC2" strokeWidth={2} />
-                    <rect x={x - 4} y={y - 4} width={8} height={8} fill="#6B6B72" transform={`rotate(45 ${x} ${y})`} />
-                  </g>
-                );
-              })}
+              {flow.nodes.map((n) =>
+                (n.tools ?? []).map((_, i) => {
+                  const x = slotX(n, i);
+                  const y = n.cy + n.h / 2;
+                  return (
+                    <g key={`${n.id}-t${i}`}>
+                      <line x1={x} y1={y} x2={x} y2={y + 30} stroke="#BDBDC2" strokeWidth={2} />
+                      <rect x={x - 4} y={y - 4} width={8} height={8} fill="#6B6B72" transform={`rotate(45 ${x} ${y})`} />
+                    </g>
+                  );
+                })
+              )}
             </svg>
 
             {flow.nodes.map((n) => {
-              const Icon = n.icon;
+              const Icon = iconFor(n.icon);
               const isSel = sel === n.id;
               return (
                 <div key={n.id}>
@@ -571,21 +628,21 @@ function FlowCanvas({ tpl }: { tpl: Tpl }) {
               );
             })}
 
-            {AGENT_TOOLS.map((t, i) => {
-              const Icon = t.icon;
-              const x = agent.cx - 63 + i * 42;
-              const y = agent.cy + agent.h / 2 + 30;
-              return (
-                <span
-                  key={t.label}
-                  title={t.label}
-                  className="absolute flex h-6 w-6 items-center justify-center rounded"
-                  style={{ left: x - 12, top: y, backgroundColor: "#EFEFF1", color: MUTED }}
-                >
-                  <Icon size={13} />
-                </span>
-              );
-            })}
+            {flow.nodes.map((n) =>
+              (n.tools ?? []).map((t, i) => {
+                const Icon = iconFor(t.icon);
+                return (
+                  <span
+                    key={`${n.id}-${t.label}-${i}`}
+                    title={t.label}
+                    className="absolute flex h-6 w-6 items-center justify-center rounded"
+                    style={{ left: slotX(n, i) - 12, top: n.cy + n.h / 2 + 30, backgroundColor: "#EFEFF1", color: MUTED }}
+                  >
+                    <Icon size={13} />
+                  </span>
+                );
+              })
+            )}
           </div>
         </div>
       </div>
@@ -596,44 +653,48 @@ function FlowCanvas({ tpl }: { tpl: Tpl }) {
             <p className="text-sm font-semibold" style={{ color: INK }}>{selected.label}</p>
             <button onClick={() => setSel(null)} aria-label="Close" style={{ color: MUTED }}><X size={14} /></button>
           </div>
-          <p className="mt-1 text-[13px] leading-relaxed" style={{ color: MUTED }}>{selected.desc}</p>
+          {selected.description && (
+            <p className="mt-1 text-[13px] leading-relaxed" style={{ color: MUTED }}>{selected.description}</p>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-// --------------------------------------------------
-// Preview tab: plain summary of the automation Solora identified
-// --------------------------------------------------
+function PreviewPane({ design, onSetup }: { design: WorkflowDesign; onSetup: () => void }) {
+  const facts: [string, string][] = [];
+  if (design.schedule) facts.push(["Schedule", design.schedule]);
+  if (typeof design.price === "number") facts.push(["Service fee", money(design.price)]);
+  if (design.requires) facts.push(["Needs", design.requires]);
 
-function PreviewPane({ tpl, onSetup }: { tpl: Tpl; onSetup: () => void }) {
-  const steps = buildFlow(tpl).nodes.map((n) => n.label);
+  // steps in the order they run, left to right
+  const steps = [...layoutDesign(design).nodes].sort((a, b) => a.cx - b.cx || a.cy - b.cy).map((n) => n.label);
+
   return (
     <div className="flex-1 overflow-y-auto" style={{ backgroundColor: "#FAFAFA" }}>
       <div className="mx-auto max-w-[620px] px-6 py-10">
         <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: ACCENT }}>Automation</p>
-        <h2 className="mt-1 text-2xl font-semibold" style={{ color: INK }}>{tpl.name}</h2>
-        <p className="mt-2 text-sm leading-relaxed" style={{ color: MUTED }}>{tpl.description}</p>
+        <h2 className="mt-1 text-2xl font-semibold" style={{ color: INK }}>{design.name}</h2>
+        {design.summary && (
+          <p className="mt-2 text-sm leading-relaxed" style={{ color: MUTED }}>{design.summary}</p>
+        )}
 
-        <div className="mt-6 grid grid-cols-2 gap-3">
-          {[
-            ["Schedule", tpl.schedule],
-            ["Service fee", money(tpl.price)],
-            ["Needs", `KRA PIN registered for ${tpl.obligation}`],
-            ["Filing", "Authorized by you. Manual filing isn't supported."],
-          ].map(([k, v]) => (
-            <div key={k} className="rounded-lg bg-white p-3.5" style={{ border: `1px solid ${LINE}` }}>
-              <p className="text-xs" style={{ color: MUTED }}>{k}</p>
-              <p className="mt-1 text-sm font-medium" style={{ color: INK }}>{v}</p>
-            </div>
-          ))}
-        </div>
+        {facts.length > 0 && (
+          <div className="mt-6 grid grid-cols-2 gap-3">
+            {facts.map(([k, v]) => (
+              <div key={k} className="rounded-lg bg-white p-3.5" style={{ border: `1px solid ${LINE}` }}>
+                <p className="text-xs" style={{ color: MUTED }}>{k}</p>
+                <p className="mt-1 text-sm font-medium" style={{ color: INK }}>{v}</p>
+              </div>
+            ))}
+          </div>
+        )}
 
         <h3 className="mt-8 text-sm font-semibold" style={{ color: INK }}>What it does</h3>
         <ol className="mt-3 space-y-2">
           {steps.map((s, i) => (
-            <li key={s} className="flex items-center gap-3 text-sm" style={{ color: "#2A2F3A" }}>
+            <li key={`${s}-${i}`} className="flex items-center gap-3 text-sm" style={{ color: "#2A2F3A" }}>
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold" style={{ backgroundColor: "#E6EEE8", color: "#1E6B4F" }}>{i + 1}</span>
               {s}
             </li>
@@ -647,21 +708,6 @@ function PreviewPane({ tpl, onSetup }: { tpl: Tpl; onSetup: () => void }) {
         >
           <CheckCircle2 size={15} /> Activate workflow
         </button>
-      </div>
-    </div>
-  );
-}
-
-function EmptyPane({ editor }: { editor: boolean }) {
-  return (
-    <div className="flex flex-1 items-center justify-center px-6" style={{ backgroundColor: "#FAFAFA" }}>
-      <div className="text-center">
-        {editor ? <WorkflowIcon size={26} className="mx-auto" style={{ color: MUTED }} /> : <Monitor size={26} className="mx-auto" style={{ color: MUTED }} />}
-        <p className="mx-auto mt-3 max-w-xs text-sm" style={{ color: MUTED }}>
-          {editor
-            ? "Your workflow design appears here once Solora knows which tax you want to automate."
-            : "The automation summary appears here once Solora knows which tax you want to automate."}
-        </p>
       </div>
     </div>
   );
@@ -694,20 +740,6 @@ function WorkingIndicator({ since }: { since: number }) {
           ))}
         </span>
         Thinking…
-      </div>
-    </div>
-  );
-}
-
-function BuildingPane() {
-  return (
-    <div className="flex flex-1 items-center justify-center px-6" style={{ backgroundColor: "#FAFAFA" }}>
-      <div className="text-center">
-        <Loader size={22} className="mx-auto animate-spin" style={{ color: ACCENT }} />
-        <p className="mt-4 text-[15px] font-medium" style={{ color: INK }}>Building your workflow</p>
-        <p className="mx-auto mt-1 max-w-xs text-[13px]" style={{ color: MUTED }}>
-          The design appears here once Solora has worked out what to automate.
-        </p>
       </div>
     </div>
   );
@@ -788,9 +820,10 @@ export default function WorkflowsPage({
 
   const active = threads.find((t) => t.id === activeId) ?? null;
   const pending = active ? pendingIds.includes(active.id) : false;
-  const tpl = active ? detectTemplate(active.messages) : null;
+  // The design is whatever Solora last sent. No design means a normal full-width chat.
+  const design = active ? latestDesign(active.messages) : null;
+  const split = !!design;
   const activeSince = active ? pendingSince[active.id] : undefined;
-  const building = !!active && pending && !active.messages.some((m) => m.role === "assistant");
 
   // Restore saved chats after refresh; start with the sidebar closed on small screens
   useEffect(() => {
@@ -873,7 +906,7 @@ export default function WorkflowsPage({
         ...t,
         messages: [
           ...t.messages,
-          { id: uid(), role: "assistant", text: result.reply.text, actions: result.reply.actions, seconds: elapsed() },
+          { id: uid(), role: "assistant", text: result.reply.text, actions: result.reply.actions, workflow: result.reply.workflow, seconds: elapsed() },
         ],
       }));
     } catch (error) {
@@ -967,6 +1000,10 @@ export default function WorkflowsPage({
   function startSetup(templateId: string, wf?: WorkflowItem) {
     // Profile must be complete and approved before creating or activating a workflow
     if (!ensureApproved()) return;
+    if (!TEMPLATES.some((t) => t.id === templateId)) {
+      setNotice("This workflow can't be set up from here yet.");
+      return;
+    }
     setSetupData({ templateId, editingId: wf?.id });
   }
 
@@ -1157,6 +1194,13 @@ export default function WorkflowsPage({
 
       {/* ---------------- Main ---------------- */}
       <main className="relative flex min-w-0 flex-1 flex-col">
+        {notice && (
+          <div className="mx-auto mt-3 flex w-full max-w-[700px] shrink-0 items-center justify-between gap-3 rounded-md px-4 py-3 text-sm" style={{ backgroundColor: "#EEF3EF", border: "1px solid #D5E2D8", color: "#1E4D36" }}>
+            <span className="flex items-center gap-2"><CheckCircle2 size={16} className="shrink-0" />{notice}</span>
+            <button onClick={() => setNotice(null)} aria-label="Dismiss"><X size={15} /></button>
+          </div>
+        )}
+
         {/* ======== CHAT + PREVIEW/EDITOR (split screen) ======== */}
         {view === "chat" && active && (
           <div className="flex min-h-0 flex-1 flex-col">
@@ -1169,7 +1213,7 @@ export default function WorkflowsPage({
                 </span>
               </div>
 
-              <div className="flex items-center gap-0.5 rounded-lg p-1" style={{ backgroundColor: "#F1F3F5" }}>
+              <div className={`${split ? "flex" : "hidden"} items-center gap-0.5 rounded-lg p-1`} style={{ backgroundColor: "#F1F3F5" }}>
                 <button
                   onClick={() => setMobileChat(true)}
                   className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium transition lg:hidden ${mobileChat ? "bg-white shadow-sm" : ""}`}
@@ -1194,9 +1238,9 @@ export default function WorkflowsPage({
               </div>
 
               <div className="flex min-w-0 shrink-0 items-center justify-end">
-                {tpl && (
+                {design && (
                   <button
-                    onClick={() => startSetup(tpl.id)}
+                    onClick={() => startSetup(design.templateId)}
                     className="hidden items-center gap-2 rounded-full px-4 py-1.5 text-[13px] font-semibold text-white transition hover:opacity-90 sm:inline-flex"
                     style={{ backgroundColor: "#0B5D43" }}
                   >
@@ -1209,11 +1253,11 @@ export default function WorkflowsPage({
             <div className="flex min-h-0 flex-1">
               {/* Chat column */}
               <section
-                className={`${mobileChat ? "flex" : "hidden"} min-h-0 w-full flex-col bg-white lg:flex lg:w-[400px] lg:shrink-0`}
-                style={{ borderRight: `1px solid ${LINE}` }}
+                className={`${split ? `${mobileChat ? "flex" : "hidden"} lg:flex lg:w-[400px] lg:shrink-0` : "flex"} min-h-0 w-full flex-col bg-white`}
+                style={split ? { borderRight: `1px solid ${LINE}` } : undefined}
               >
                 <div className="flex-1 overflow-y-auto">
-                  <div className="space-y-5 px-4 py-5">
+                  <div className={`space-y-5 px-4 py-5 ${split ? "" : "mx-auto w-full max-w-[760px]"}`}>
                     {active.messages.map((m) =>
                       m.role === "user" ? (
                         <div key={m.id} className="flex justify-end">
@@ -1252,7 +1296,7 @@ export default function WorkflowsPage({
                   </div>
                 </div>
 
-                <div className="px-3 pb-3 pt-1">
+                <div className={`px-3 pb-3 pt-1 ${split ? "" : "mx-auto w-full max-w-[760px]"}`}>
                   <PromptBox
                     value={chatInput}
                     onChange={setChatInput}
@@ -1269,15 +1313,11 @@ export default function WorkflowsPage({
               </section>
 
               {/* Preview / Editor column */}
-              <section className={`${mobileChat ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 flex-col lg:flex`}>
-                {building ? (
-                  <BuildingPane />
-                ) : !tpl ? (
-                  <EmptyPane editor={pane === "editor"} />
-                ) : pane === "editor" ? (
-                  <FlowCanvas tpl={tpl} />
+              <section className={`${split ? `${mobileChat ? "hidden" : "flex"} lg:flex` : "hidden"} min-h-0 min-w-0 flex-1 flex-col`}>
+                {!design ? null : pane === "editor" ? (
+                  <FlowCanvas design={design} />
                 ) : (
-                  <PreviewPane tpl={tpl} onSetup={() => startSetup(tpl.id)} />
+                  <PreviewPane design={design} onSetup={() => startSetup(design.templateId)} />
                 )}
               </section>
             </div>
@@ -1321,15 +1361,9 @@ export default function WorkflowsPage({
                       </button>
                     ))}
                   </div>
+
                 </div>
               </section>
-
-              {notice && (
-                <div className="mx-auto flex max-w-[700px] items-center justify-between gap-3 rounded-md px-4 py-3 text-sm" style={{ backgroundColor: "#EEF3EF", border: "1px solid #D5E2D8", color: "#1E4D36" }}>
-                  <span className="flex items-center gap-2"><CheckCircle2 size={16} className="shrink-0" />{notice}</span>
-                  <button onClick={() => setNotice(null)} aria-label="Dismiss"><X size={15} /></button>
-                </div>
-              )}
 
               {/* ---------------- Made for your obligations (carousel) — unchanged ---------------- */}
               <section className="px-1">
