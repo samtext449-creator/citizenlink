@@ -27,6 +27,7 @@ import {
   ChevronDown,
   Award,
   ShieldAlert,
+  Mail,
   MessageCircle
 } from 'lucide-react'
 import { getKraErrorMessage } from '@/lib/krataxErrors'
@@ -196,6 +197,7 @@ export default function Taxflow() {
 
   // -- Reprint-only form (KRA PIN mode) -- WhatsApp delivery only
   const [reprintOnlyWhatsApp, setReprintOnlyWhatsApp] = useState('')
+  const [reprintOnlyEmail, setReprintOnlyEmail] = useState('')
   const [reprintOnlyPaymentNo, setReprintOnlyPaymentNo] = useState('')
   const [reprintOnlyError, setReprintOnlyError] = useState('')
 
@@ -681,6 +683,11 @@ export default function Taxflow() {
       return
     }
 
+    if (!reprintOnlyEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reprintOnlyEmail.trim())) {
+      setReprintOnlyError('Please enter a valid email address.')
+      return
+    }
+
     const cleanWhatsApp = reprintOnlyWhatsApp.replace(/\D/g, '')
     if (cleanWhatsApp.length < 9) {
       setReprintOnlyError('Please enter a valid WhatsApp number.')
@@ -701,7 +708,7 @@ export default function Taxflow() {
       const payload = {
         fullName: 'KRA PIN Customer',
         idOrPin: cleanPin,
-        email: null,
+        email: reprintOnlyEmail.trim(),
         whatsapp: whatsappNumber,
         deliveryMethod: 'whatsapp',
         paymentPhone: reprintOnlyPaymentNo.trim(),
@@ -736,6 +743,19 @@ export default function Taxflow() {
     navigator.clipboard.writeText(pinResult.kraPin)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
+  }
+
+  // Jump from the free PIN result to the paid reprint section, autofilling the PIN just found
+  const handleGoToReprint = () => {
+    if (!pinResult) return
+    setPinError('')
+    setReprintOnlyError('')
+    setReprintFlow('idle')
+    setReprintSuccess(null)
+    setReprintPollCount(0)
+    setShowPinResult(false)
+    setPinId(pinResult.kraPin.toUpperCase())
+    setLookupMode('pin')
   }
 
   const handleOpenReprintForm = () => {
@@ -897,6 +917,7 @@ export default function Taxflow() {
     setCopied(false)
     setAgreedToTerms(false)
     setReprintOnlyWhatsApp('')
+    setReprintOnlyEmail('')
     setReprintOnlyPaymentNo('')
     setReprintOnlyError('')
     setReprintFlow('idle')
@@ -2345,7 +2366,7 @@ export default function Taxflow() {
 
                   {reprintFlow === 'idle' && isReprintWindowOpen() && (
                     <button
-                      onClick={handleOpenReprintForm}
+                      onClick={handleGoToReprint}
                       className="w-full bg-white border border-emerald-500 text-emerald-700 font-semibold text-sm py-3 rounded-xl hover:bg-emerald-50 transition-all flex items-center justify-center gap-2 shadow-sm"
                     >
                       <Download className="w-4 h-4" />
@@ -2388,11 +2409,35 @@ export default function Taxflow() {
                     className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
                   />
                   <p className="mt-1.5 text-[11px] text-slate-500">
-                    Enter the KRA PIN you already have. We'll request the certificate from KRA and send it to you on WhatsApp.
+                    Enter the KRA PIN you already have. We'll request the certificate from KRA and send it to you on WhatsApp and email.
                   </p>
                 </div>
 
-                {/* WhatsApp delivery number (replaces email) */}
+                {/* Email (required by KRA request) */}
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                    Email Address <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                      <Mail className="h-4 w-4 text-slate-400" />
+                    </div>
+                    <input
+                      type="email"
+                      required
+                      value={reprintOnlyEmail}
+                      onChange={(e) => setReprintOnlyEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      disabled={isPaymentBusy || reprintFlow === 'success'}
+                      className="w-full bg-white border border-slate-300 rounded-xl pl-10 pr-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all disabled:bg-slate-50 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    A copy of your certificate will also be sent here.
+                  </p>
+                </div>
+
+                {/* WhatsApp delivery number */}
                 <div>
                   <label className="block text-sm font-semibold text-slate-800 mb-1.5">
                     WhatsApp Number <span className="text-red-500">*</span>
