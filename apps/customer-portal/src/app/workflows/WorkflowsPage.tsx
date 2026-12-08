@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useProfileGate } from "../../components/ProfileGate";
 import { MarkdownText, CopyButton } from "../../components/ChatMarkdown";
+import PluginsPage from "../../components/PluginsPage"; // adjust the path if you saved it elsewhere
 import {
   AlertCircle,
   ArrowDown,
@@ -25,7 +26,6 @@ import {
   FileSpreadsheet,
   FileText,
   FolderOpen,
-  Home as HomeIcon,
   Landmark,
   Loader2,
   Lock,
@@ -33,6 +33,7 @@ import {
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
+  Plug,
   Plus,
   Search as SearchIcon,
   Smartphone,
@@ -723,6 +724,8 @@ export default function WorkflowsPage({
   onLinkPin,
   onNavigate,
   onExit,
+  getAccessToken,
+  onSessionExpired,
   userName = "Sam",
 }: {
   onGoToPricing?: () => void;
@@ -731,6 +734,10 @@ export default function WorkflowsPage({
   onNavigate?: (page: string) => void;
   /** Called by "Back to TaxFlow" in the sidebar (falls back to onNavigate("Overview")) */
   onExit?: () => void;
+  /** Returns the existing Solora access token (used by plugins such as Gmail) */
+  getAccessToken?: () => string | null | Promise<string | null>;
+  /** Runs your existing re-authentication / logout flow */
+  onSessionExpired?: () => void;
   userName?: string;
 }) {
   const { ensureApproved } = useProfileGate();
@@ -742,8 +749,9 @@ export default function WorkflowsPage({
   const [sidebarOpen, setSidebarOpen] = useState(true); // true = full sidebar, false = icon rail
   const [pane, setPane] = useState<Pane>("editor");
   const [mobileChat, setMobileChat] = useState(true);
-  const [view, setView] = useState<"home" | "chat">("home");
+  const [view, setView] = useState<"home" | "chat" | "plugins">("home");
   const [search, setSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
 
   // --- chat ---
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -968,6 +976,12 @@ export default function WorkflowsPage({
     if (window.innerWidth < 768) setSidebarOpen(false);
   }
 
+  function openPlugins() {
+    setView("plugins");
+    setActiveId(null);
+    if (window.innerWidth < 768) setSidebarOpen(false);
+  }
+
   // ---- Workflow setup actions ----
   function startSetup(templateId: string, wf?: WorkflowItem) {
     // Profile must be complete and approved before creating or activating a workflow
@@ -1011,9 +1025,9 @@ export default function WorkflowsPage({
   );
 
   const navItems = [
-    { label: "Home", icon: HomeIcon, active: view === "home", onClick: goHome },
     { label: "Templates", icon: Bookmark, active: false, onClick: scrollToRail },
     { label: "My workflows", icon: WorkflowIcon, active: false, onClick: scrollToWorkflows },
+    { label: "Plugins", icon: Plug, active: view === "plugins", onClick: openPlugins },
   ];
 
   return (
@@ -1062,22 +1076,34 @@ export default function WorkflowsPage({
           <div className="px-3">
             <button
               onClick={goHome}
-              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm font-medium transition hover:bg-slate-100"
+              className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition hover:bg-slate-100"
               style={{ color: INK }}
             >
-              <Plus size={16} /> New chat
+              <Plus size={16} /> New
             </button>
 
-            <div className="mt-2 flex items-center gap-2 rounded-md px-2.5 py-2" style={{ border: `1px solid ${LINE}` }}>
-              <SearchIcon size={15} style={{ color: MUTED }} />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search chats"
-                className="w-full bg-transparent text-sm outline-none placeholder:text-[#94A3B8]"
+            {searchOpen ? (
+              <div className="mt-0.5 flex items-center gap-2.5 rounded-md px-2.5 py-2" style={{ border: `1px solid ${LINE}` }}>
+                <SearchIcon size={16} style={{ color: MUTED }} />
+                <input
+                  autoFocus
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onBlur={() => { if (!search) setSearchOpen(false); }}
+                  placeholder="Search chats"
+                  className="w-full bg-transparent text-sm outline-none placeholder:text-[#94A3B8]"
+                  style={{ color: INK }}
+                />
+              </div>
+            ) : (
+              <button
+                onClick={() => setSearchOpen(true)}
+                className="mt-0.5 flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition hover:bg-slate-100"
                 style={{ color: INK }}
-              />
-            </div>
+              >
+                <SearchIcon size={16} /> Search
+              </button>
+            )}
           </div>
 
           <nav className="mt-3 space-y-0.5 px-3">
@@ -1150,12 +1176,12 @@ export default function WorkflowsPage({
             <WorkflowIcon size={16} className="text-white" />
           </span>
           <RailBtn icon={PanelLeftOpen} label="Expand sidebar" onClick={() => setSidebarOpen(true)} />
-          <RailBtn icon={SquarePen} label="New chat" onClick={goHome} />
-          <RailBtn icon={SearchIcon} label="Search chats" onClick={() => setSidebarOpen(true)} />
+          <RailBtn icon={SquarePen} label="New" onClick={goHome} />
+          <RailBtn icon={SearchIcon} label="Search" onClick={() => { setSidebarOpen(true); setSearchOpen(true); }} />
           <div className="my-2 h-px w-6" style={{ backgroundColor: LINE }} />
-          <RailBtn icon={HomeIcon} label="Home" onClick={goHome} />
-          <RailBtn icon={FolderOpen} label="My workflows" onClick={scrollToWorkflows} />
           <RailBtn icon={Bookmark} label="Templates" onClick={scrollToRail} />
+          <RailBtn icon={FolderOpen} label="My workflows" onClick={scrollToWorkflows} />
+          <RailBtn icon={Plug} label="Plugins" onClick={openPlugins} />
           <div className="flex-1" />
           <RailBtn icon={ChevronLeft} label="Back to TaxFlow" onClick={exitWorkspace} />
           <span className="mt-1 flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white" style={{ backgroundColor: "#0B5D43" }}>
@@ -1171,6 +1197,14 @@ export default function WorkflowsPage({
             <span className="flex items-center gap-2"><CheckCircle2 size={16} className="shrink-0" />{notice}</span>
             <button onClick={() => setNotice(null)} aria-label="Dismiss"><X size={15} /></button>
           </div>
+        )}
+
+        {/* ======== PLUGINS VIEW ======== */}
+        {view === "plugins" && (
+          <PluginsPage
+            getAccessToken={getAccessToken ?? (() => null)}
+            onSessionExpired={onSessionExpired}
+          />
         )}
 
         {/* ======== CHAT + PREVIEW/EDITOR (split screen) ======== */}
