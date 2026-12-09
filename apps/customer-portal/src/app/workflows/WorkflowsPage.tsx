@@ -724,7 +724,6 @@ export default function WorkflowsPage({
   onLinkPin,
   onNavigate,
   onExit,
-  getAccessToken,
   onSessionExpired,
   userName = "Sam",
 }: {
@@ -735,8 +734,6 @@ export default function WorkflowsPage({
   /** Called by "Back to TaxFlow" in the sidebar (falls back to onNavigate("Overview")) */
   onExit?: () => void;
   /** Returns the existing Solora access token (used by plugins such as Gmail) */
-  getAccessToken?: () => string | null | Promise<string | null>;
-  /** Runs your existing re-authentication / logout flow */
   onSessionExpired?: () => void;
   userName?: string;
 }) {
@@ -1202,7 +1199,6 @@ export default function WorkflowsPage({
         {/* ======== PLUGINS VIEW ======== */}
         {view === "plugins" && (
           <PluginsPage
-            getAccessToken={getAccessToken ?? (() => null)}
             onSessionExpired={onSessionExpired}
           />
         )}
@@ -1978,4 +1974,3 @@ function WorkflowSetup({
       </div>
     </div>
   );
-}

@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
@@ -20,13 +21,13 @@ import {
 // Config
 // --------------------------------------------------
 
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:4100").replace(/\/+$/, "");
+const API_BASE_URL = "/api/solora";
 
 const INK = "#0B1B36";
 const LINE = "#E2E8F0";
 const MUTED = "#64748B";
 const ACCENT = "#0E8A63";
-const PENDING_KEY = "solora_gmail_pending"; // a flag only. Never store Google tokens in the browser.
+const PENDING_KEY = "solora_gmail_pending";
 
 type PluginDef = {
   id: string;
@@ -34,19 +35,57 @@ type PluginDef = {
   description: string;
   icon: React.ElementType;
   tint: string;
-  available: boolean; // true only when the backend supports it
+  available: boolean;
 };
 
 const PLUGINS: PluginDef[] = [
-  { id: "gmail", name: "Gmail", description: "Read your inbox and search emails", icon: Mail, tint: "#DC2626", available: true },
-  { id: "drive", name: "Google Drive", description: "Drive, Docs, Sheets or Slides", icon: FolderOpen, tint: "#D97706", available: false },
-  { id: "sheets", name: "Google Sheets", description: "Read sales and payroll sheets", icon: FileSpreadsheet, tint: "#16A34A", available: false },
-  { id: "calendar", name: "Google Calendar", description: "Manage Google Calendar events", icon: CalendarDays, tint: "#2563EB", available: false },
-  { id: "outlook", name: "Outlook Email", description: "Triage Outlook inboxes", icon: Mail, tint: "#0369A1", available: false },
+  {
+    id: "gmail",
+    name: "Gmail",
+    description: "Read your inbox and search emails",
+    icon: Mail,
+    tint: "#DC2626",
+    available: true,
+  },
+  {
+    id: "drive",
+    name: "Google Drive",
+    description: "Drive, Docs, Sheets or Slides",
+    icon: FolderOpen,
+    tint: "#D97706",
+    available: false,
+  },
+  {
+    id: "sheets",
+    name: "Google Sheets",
+    description: "Read sales and payroll sheets",
+    icon: FileSpreadsheet,
+    tint: "#16A34A",
+    available: false,
+  },
+  {
+    id: "calendar",
+    name: "Google Calendar",
+    description: "Manage Google Calendar events",
+    icon: CalendarDays,
+    tint: "#2563EB",
+    available: false,
+  },
+  {
+    id: "outlook",
+    name: "Outlook Email",
+    description: "Triage Outlook inboxes",
+    icon: Mail,
+    tint: "#0369A1",
+    available: false,
+  },
 ];
 
 // --------------------------------------------------
-// Gmail API (Solora backend only. Never call Google directly.)
+// Gmail API
+// Requests go through the TaxFlow Next.js proxy.
+// The HttpOnly xeco_session cookie is forwarded
+// server-side. No browser access token is required.
 // --------------------------------------------------
 
 export interface GmailMessageSummary {
@@ -60,51 +99,85 @@ export interface GmailMessageSummary {
 }
 
 class GmailError extends Error {
-  constructor(public status: number, public code: string) {
+  constructor(
+    public status: number,
+    public code: string
+  ) {
     super(code);
+    this.name = "GmailError";
   }
-}
-
-async function authHeaders(getToken: () => string | null | Promise<string | null>) {
-  const token = await getToken();
-  if (!token) throw new GmailError(401, "NO_SESSION");
-  return { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 }
 
 async function parse(res: Response) {
   let body: any = null;
+
   try {
     body = await res.json();
-  } catch {}
+  } catch {
+    // Response was not valid JSON.
+  }
+
   if (!res.ok || !body?.success) {
-    const code = typeof body?.error === "string" ? body.error : body?.error?.code || "UNKNOWN";
+    const code =
+      typeof body?.error === "string"
+        ? body.error
+        : body?.error?.code || body?.message || "UNKNOWN";
+
     throw new GmailError(res.status, code);
   }
+
   return body;
 }
 
-async function startGmailAuthorization(getToken: () => string | null | Promise<string | null>) {
-  const res = await fetch(`${API_BASE_URL}/api/plugins/gmail/authorize`, {
+async function startGmailAuthorization(): Promise<string> {
+  const res = await fetch(`${API_BASE_URL}/plugins/gmail/authorize`, {
     method: "POST",
-    headers: await authHeaders(getToken),
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    cache: "no-store",
   });
+
   const body = await parse(res);
-  if (typeof body.authorizationUrl !== "string") throw new GmailError(502, "GMAIL_AUTHORIZATION_FAILED");
-  return body.authorizationUrl as string;
+
+  if (typeof body.authorizationUrl !== "string") {
+    throw new GmailError(502, "GMAIL_AUTHORIZATION_FAILED");
+  }
+
+  return body.authorizationUrl;
 }
 
 async function fetchGmailMessages(
-  getToken: () => string | null | Promise<string | null>,
   maxResults: number,
   query?: string
 ): Promise<GmailMessageSummary[]> {
-  const params = new URLSearchParams({ maxResults: String(maxResults) });
-  if (query?.trim()) params.set("query", query.trim());
-  const res = await fetch(`${API_BASE_URL}/api/plugins/gmail/messages?${params}`, {
-    headers: await authHeaders(getToken),
+  const params = new URLSearchParams({
+    maxResults: String(maxResults),
   });
+
+  if (query?.trim()) {
+    params.set("query", query.trim());
+  }
+
+  const res = await fetch(
+    `${API_BASE_URL}/plugins/gmail/messages?${params.toString()}`,
+    {
+      method: "GET",
+      credentials: "same-origin",
+      headers: {
+        Accept: "application/json",
+      },
+      cache: "no-store",
+    }
+  );
+
   const body = await parse(res);
-  return Array.isArray(body.data?.messages) ? body.data.messages : [];
+
+  return Array.isArray(body.data?.messages)
+    ? body.data.messages
+    : [];
 }
 
 // --------------------------------------------------
@@ -113,37 +186,58 @@ async function fetchGmailMessages(
 
 function senderName(from?: string) {
   if (!from) return "Unknown sender";
+
   const m = from.match(/^\s*"?([^"<]+?)"?\s*<([^>]+)>/);
+
   return (m?.[1] || m?.[2] || from).trim();
 }
 
 function senderEmail(from?: string) {
   const m = from?.match(/<([^>]+)>/);
+
   return m?.[1] || (from?.includes("@") ? from : "");
 }
 
 function formatDate(raw?: string) {
   if (!raw) return "";
+
   const d = new Date(raw);
+
   if (isNaN(d.getTime())) return "";
+
   const now = new Date();
+
   return d.toDateString() === now.toDateString()
-    ? d.toLocaleTimeString("en-KE", { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleDateString("en-KE", { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+    ? d.toLocaleTimeString("en-KE", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : d.toLocaleDateString("en-KE", {
+        day: "numeric",
+        month: "short",
+        year:
+          d.getFullYear() === now.getFullYear()
+            ? undefined
+            : "numeric",
+      });
 }
 
-type ConnState = "checking" | "not_connected" | "pending" | "connected" | "reconnect" | "error";
+type ConnState =
+  | "checking"
+  | "not_connected"
+  | "pending"
+  | "connected"
+  | "reconnect"
+  | "error";
 
 // --------------------------------------------------
 // Gmail detail: connection + inbox
 // --------------------------------------------------
 
 function GmailDetail({
-  getToken,
   onSessionExpired,
   onBack,
 }: {
-  getToken: () => string | null | Promise<string | null>;
   onSessionExpired?: () => void;
   onBack: () => void;
 }) {
@@ -160,51 +254,92 @@ function GmailDetail({
     async (q: string) => {
       setLoading(true);
       setError(null);
+
       try {
-        const list = await fetchGmailMessages(getToken, 15, q);
+        const list = await fetchGmailMessages(15, q);
+
         setMessages(list);
         setConn("connected");
-        try { sessionStorage.removeItem(PENDING_KEY); } catch {}
+
+        try {
+          sessionStorage.removeItem(PENDING_KEY);
+        } catch {
+          // Storage may be unavailable.
+        }
       } catch (e) {
         const status = e instanceof GmailError ? e.status : 0;
+
         setMessages([]);
+
         if (status === 401) {
           setConn("error");
           setError("Your session has expired. Please sign in again.");
           onSessionExpired?.();
           return;
         }
+
         if (status === 404) {
           let waiting = false;
-          try { waiting = sessionStorage.getItem(PENDING_KEY) === "1"; } catch {}
+
+          try {
+            waiting = sessionStorage.getItem(PENDING_KEY) === "1";
+          } catch {
+            // Storage may be unavailable.
+          }
+
           setConn(waiting ? "pending" : "not_connected");
-        } else if (status === 403) setConn("reconnect");
-        else if (status === 400) setError("That search could not be used. Try a different one.");
-        else if (status === 409) { setConn("error"); setError("There is a problem with your Gmail connection. Please report it to support."); }
-        else { setConn((c) => (c === "connected" ? c : "error")); setError("Unable to load your Gmail messages. Please try again."); }
+        } else if (status === 403) {
+          setConn("reconnect");
+          setError("Gmail access has expired or been revoked. Please reconnect.");
+        } else if (status === 400) {
+          setError("That search could not be used. Try a different one.");
+        } else if (status === 409) {
+          setConn("error");
+          setError(
+            "There is a problem with your Gmail connection. Please report it to support."
+          );
+        } else {
+          setConn((c) => (c === "connected" ? c : "error"));
+          setError("Unable to load your Gmail messages. Please try again.");
+        }
       } finally {
         setLoading(false);
       }
     },
-    [getToken, onSessionExpired]
+    [onSessionExpired]
   );
 
   useEffect(() => {
     load("");
-    // Clear private email data when leaving the page
-    return () => setMessages([]);
+
+    return () => {
+      setMessages([]);
+    };
   }, [load]);
 
   async function connect() {
     setConnecting(true);
     setError(null);
+
     try {
-      const url = await startGmailAuthorization(getToken);
-      try { sessionStorage.setItem(PENDING_KEY, "1"); } catch {}
+      const url = await startGmailAuthorization();
+
+      try {
+        sessionStorage.setItem(PENDING_KEY, "1");
+      } catch {
+        // Storage may be unavailable.
+      }
+
       window.location.assign(url);
     } catch (e) {
-      if (e instanceof GmailError && e.status === 401) onSessionExpired?.();
-      else setError("Unable to connect Gmail. Please try again.");
+      if (e instanceof GmailError && e.status === 401) {
+        setConn("error");
+        setError("Your session has expired. Please sign in again.");
+        onSessionExpired?.();
+      } else {
+        setError("Unable to connect Gmail. Please try again.");
+      }
+
       setConnecting(false);
     }
   }
@@ -224,23 +359,45 @@ function GmailDetail({
     error: "Unable to connect Gmail",
   };
 
-  const needsConnect = conn === "not_connected" || conn === "pending" || conn === "reconnect";
+  const needsConnect =
+    conn === "not_connected" ||
+    conn === "pending" ||
+    conn === "reconnect";
 
   return (
     <div className="mx-auto w-full max-w-[860px] px-6 py-8">
-      <button onClick={onBack} className="mb-5 inline-flex items-center gap-1.5 text-sm transition hover:text-slate-900" style={{ color: MUTED }}>
+      <button
+        onClick={onBack}
+        className="mb-5 inline-flex items-center gap-1.5 text-sm transition hover:text-slate-900"
+        style={{ color: MUTED }}
+      >
         <ArrowLeft size={15} /> Plugins
       </button>
 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
-          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white" style={{ border: `1px solid ${LINE}` }}>
+          <span
+            className="flex h-12 w-12 items-center justify-center rounded-xl bg-white"
+            style={{ border: `1px solid ${LINE}` }}
+          >
             <Mail size={24} style={{ color: "#DC2626" }} />
           </span>
+
           <div>
-            <h1 className="text-xl font-semibold" style={{ color: INK }}>Gmail</h1>
-            <p className="mt-0.5 flex items-center gap-1.5 text-[13px]" style={{ color: conn === "connected" ? ACCENT : MUTED }}>
-              {conn === "connected" ? <CheckCircle2 size={13} /> : conn === "checking" ? <Loader2 size={13} className="animate-spin" /> : null}
+            <h1 className="text-xl font-semibold" style={{ color: INK }}>
+              Gmail
+            </h1>
+
+            <p
+              className="mt-0.5 flex items-center gap-1.5 text-[13px]"
+              style={{ color: conn === "connected" ? ACCENT : MUTED }}
+            >
+              {conn === "connected" ? (
+                <CheckCircle2 size={13} />
+              ) : conn === "checking" ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : null}
+
               {statusLabel[conn]}
             </p>
           </div>
@@ -254,13 +411,21 @@ function GmailDetail({
             style={{ backgroundColor: INK }}
           >
             {connecting && <Loader2 size={14} className="animate-spin" />}
-            {conn === "reconnect" ? "Reconnect Gmail" : conn === "pending" ? "Try Google authorization again" : "Connect Gmail"}
+
+            {conn === "reconnect"
+              ? "Reconnect Gmail"
+              : conn === "pending"
+                ? "Try Google authorization again"
+                : "Connect Gmail"}
           </button>
         )}
       </div>
 
       {needsConnect && (
-        <p className="mt-5 max-w-[560px] text-sm leading-relaxed" style={{ color: MUTED }}>
+        <p
+          className="mt-5 max-w-[560px] text-sm leading-relaxed"
+          style={{ color: MUTED }}
+        >
           {conn === "reconnect"
             ? "Solora no longer has permission to read your Gmail. Reconnect to give access again."
             : "Connect Gmail so Solora can read your inbox, for example to find receipts and tax notices. Google sign-in happens securely on Google's page. Solora never sees your password."}
@@ -269,16 +434,29 @@ function GmailDetail({
 
       {error && (
         <div className="mt-5 flex items-center justify-between gap-3 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
-          <span className="flex items-center gap-2"><AlertCircle size={15} className="shrink-0" /> {error}</span>
-          <button onClick={() => load(activeQuery)} className="font-semibold underline">Retry</button>
+          <span className="flex items-center gap-2">
+            <AlertCircle size={15} className="shrink-0" />
+            {error}
+          </span>
+
+          <button
+            onClick={() => load(activeQuery)}
+            className="font-semibold underline"
+          >
+            Retry
+          </button>
         </div>
       )}
 
       {conn === "connected" && (
         <div className="mt-7">
           <div className="flex items-center gap-2">
-            <div className="flex flex-1 items-center gap-2 rounded-md bg-white px-3 py-2" style={{ border: `1px solid ${LINE}` }}>
+            <div
+              className="flex flex-1 items-center gap-2 rounded-md bg-white px-3 py-2"
+              style={{ border: `1px solid ${LINE}` }}
+            >
               <SearchIcon size={15} style={{ color: MUTED }} />
+
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -288,17 +466,24 @@ function GmailDetail({
                 style={{ color: INK }}
               />
             </div>
+
             <button
               onClick={() => load(activeQuery)}
               aria-label="Refresh inbox"
               className="flex h-[38px] w-[38px] items-center justify-center rounded-md bg-white transition hover:bg-slate-50"
               style={{ border: `1px solid ${LINE}`, color: INK }}
             >
-              <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+              <RefreshCw
+                size={15}
+                className={loading ? "animate-spin" : ""}
+              />
             </button>
           </div>
 
-          <div className="mt-4 overflow-hidden rounded-md bg-white" style={{ border: `1px solid ${LINE}` }}>
+          <div
+            className="mt-4 overflow-hidden rounded-md bg-white"
+            style={{ border: `1px solid ${LINE}` }}
+          >
             {loading && messages.length === 0 ? (
               <div className="space-y-px">
                 {[0, 1, 2, 3].map((i) => (
@@ -310,44 +495,117 @@ function GmailDetail({
               </div>
             ) : messages.length === 0 ? (
               <div className="px-6 py-12 text-center">
-                <Inbox size={22} className="mx-auto" style={{ color: MUTED }} />
-                <p className="mt-2 text-sm font-semibold" style={{ color: INK }}>
-                  {activeQuery ? "No emails match your search" : "Your inbox is empty"}
+                <Inbox
+                  size={22}
+                  className="mx-auto"
+                  style={{ color: MUTED }}
+                />
+
+                <p
+                  className="mt-2 text-sm font-semibold"
+                  style={{ color: INK }}
+                >
+                  {activeQuery
+                    ? "No emails match your search"
+                    : "Your inbox is empty"}
                 </p>
+
                 <p className="mt-1 text-sm" style={{ color: MUTED }}>
-                  {activeQuery ? "Try a different sender, subject or keyword." : "New emails will show up here."}
+                  {activeQuery
+                    ? "Try a different sender, subject or keyword."
+                    : "New emails will show up here."}
                 </p>
               </div>
             ) : (
               messages.map((m, i) => {
                 const isOpen = open?.id === m.id;
+
                 return (
-                  <div key={m.id} style={i > 0 ? { borderTop: `1px solid ${LINE}` } : undefined}>
+                  <div
+                    key={m.id}
+                    style={
+                      i > 0
+                        ? { borderTop: `1px solid ${LINE}` }
+                        : undefined
+                    }
+                  >
                     <button
                       onClick={() => setOpen(isOpen ? null : m)}
-                      className={`block w-full px-4 py-3.5 text-left transition hover:bg-[#F8FAFC] ${isOpen ? "bg-[#F8FAFC]" : ""}`}
+                      className={`block w-full px-4 py-3.5 text-left transition hover:bg-[#F8FAFC] ${
+                        isOpen ? "bg-[#F8FAFC]" : ""
+                      }`}
                     >
                       <div className="flex items-baseline justify-between gap-3">
-                        <span className="truncate text-sm font-semibold" style={{ color: INK }}>{senderName(m.from)}</span>
-                        <span className="shrink-0 text-xs" style={{ color: MUTED }}>{formatDate(m.date)}</span>
+                        <span
+                          className="truncate text-sm font-semibold"
+                          style={{ color: INK }}
+                        >
+                          {senderName(m.from)}
+                        </span>
+
+                        <span
+                          className="shrink-0 text-xs"
+                          style={{ color: MUTED }}
+                        >
+                          {formatDate(m.date)}
+                        </span>
                       </div>
-                      <p className="mt-0.5 truncate text-[13px] font-medium" style={{ color: "#334155" }}>{m.subject || "(no subject)"}</p>
-                      {!isOpen && <p className="mt-0.5 truncate text-[13px]" style={{ color: MUTED }}>{m.snippet}</p>}
+
+                      <p
+                        className="mt-0.5 truncate text-[13px] font-medium"
+                        style={{ color: "#334155" }}
+                      >
+                        {m.subject || "(no subject)"}
+                      </p>
+
+                      {!isOpen && (
+                        <p
+                          className="mt-0.5 truncate text-[13px]"
+                          style={{ color: MUTED }}
+                        >
+                          {m.snippet}
+                        </p>
+                      )}
                     </button>
 
-                    {/* Summary only. Full body needs GET /messages/:id, which the backend has not shipped yet. */}
                     {isOpen && (
-                      <div className="px-4 pb-4 text-[13px]" style={{ color: "#334155" }}>
+                      <div
+                        className="px-4 pb-4 text-[13px]"
+                        style={{ color: "#334155" }}
+                      >
                         <dl className="grid grid-cols-[56px_1fr] gap-y-1">
                           <dt style={{ color: MUTED }}>From</dt>
-                          <dd className="break-words">{senderName(m.from)} {senderEmail(m.from) && <span style={{ color: MUTED }}>&lt;{senderEmail(m.from)}&gt;</span>}</dd>
+
+                          <dd className="break-words">
+                            {senderName(m.from)}{" "}
+                            {senderEmail(m.from) && (
+                              <span style={{ color: MUTED }}>
+                                &lt;{senderEmail(m.from)}&gt;
+                              </span>
+                            )}
+                          </dd>
+
                           <dt style={{ color: MUTED }}>To</dt>
                           <dd className="break-words">{m.to || "—"}</dd>
+
                           <dt style={{ color: MUTED }}>Date</dt>
-                          <dd>{m.date ? new Date(m.date).toLocaleString("en-KE") : "—"}</dd>
+                          <dd>
+                            {m.date
+                              ? new Date(m.date).toLocaleString("en-KE")
+                              : "—"}
+                          </dd>
                         </dl>
-                        <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed">{m.snippet}</p>
-                        <p className="mt-3 text-xs" style={{ color: MUTED }}>Preview only. Full message view is coming soon.</p>
+
+                        <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed">
+                          {m.snippet}
+                        </p>
+
+                        <p
+                          className="mt-3 text-xs"
+                          style={{ color: MUTED }}
+                        >
+                          Preview only. Full message view is coming soon.
+                        </p>
                       </div>
                     )}
                   </div>
@@ -362,16 +620,12 @@ function GmailDetail({
 }
 
 // --------------------------------------------------
-// Plugins list (matches the reference layout)
+// Plugins list
 // --------------------------------------------------
 
 export default function PluginsPage({
-  getAccessToken,
   onSessionExpired,
 }: {
-  /** Return the existing Solora access token (same one the other Solora endpoints use) */
-  getAccessToken: () => string | null | Promise<string | null>;
-  /** Call the existing re-authentication / logout flow */
   onSessionExpired?: () => void;
 }) {
   const [tab, setTab] = useState<"plugins" | "skills">("plugins");
@@ -379,14 +633,22 @@ export default function PluginsPage({
   const [selected, setSelected] = useState<string | null>(null);
 
   const list = useMemo(
-    () => PLUGINS.filter((p) => `${p.name} ${p.description}`.toLowerCase().includes(q.trim().toLowerCase())),
+    () =>
+      PLUGINS.filter((p) =>
+        `${p.name} ${p.description}`
+          .toLowerCase()
+          .includes(q.trim().toLowerCase())
+      ),
     [q]
   );
 
   if (selected === "gmail") {
     return (
       <div className="flex-1 overflow-y-auto">
-        <GmailDetail getToken={getAccessToken} onSessionExpired={onSessionExpired} onBack={() => setSelected(null)} />
+        <GmailDetail
+          onSessionExpired={onSessionExpired}
+          onBack={() => setSelected(null)}
+        />
       </div>
     );
   }
@@ -395,9 +657,16 @@ export default function PluginsPage({
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-[920px] px-6 py-8">
         <div className="flex items-center justify-between gap-4">
-          <h1 className="text-2xl font-semibold" style={{ color: INK }}>Plugins</h1>
-          <div className="flex w-full max-w-[300px] items-center gap-2 rounded-full bg-white px-4 py-2" style={{ border: `1px solid ${LINE}` }}>
+          <h1 className="text-2xl font-semibold" style={{ color: INK }}>
+            Plugins
+          </h1>
+
+          <div
+            className="flex w-full max-w-[300px] items-center gap-2 rounded-full bg-white px-4 py-2"
+            style={{ border: `1px solid ${LINE}` }}
+          >
             <SearchIcon size={15} style={{ color: MUTED }} />
+
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
@@ -409,12 +678,21 @@ export default function PluginsPage({
         </div>
 
         <div className="mt-5 flex gap-1.5">
-          {([["plugins", "Plugins"], ["skills", "Skills"]] as const).map(([id, label]) => (
+          {(
+            [
+              ["plugins", "Plugins"],
+              ["skills", "Skills"],
+            ] as const
+          ).map(([id, label]) => (
             <button
               key={id}
               onClick={() => setTab(id)}
               className="rounded-full px-4 py-1.5 text-sm font-medium transition"
-              style={tab === id ? { backgroundColor: "#F1F3F5", color: INK } : { color: MUTED }}
+              style={
+                tab === id
+                  ? { backgroundColor: "#F1F3F5", color: INK }
+                  : { color: MUTED }
+              }
             >
               {label}
             </button>
@@ -422,16 +700,27 @@ export default function PluginsPage({
         </div>
 
         {tab === "skills" ? (
-          <p className="mt-10 text-sm" style={{ color: MUTED }}>Skills are not available yet.</p>
+          <p className="mt-10 text-sm" style={{ color: MUTED }}>
+            Skills are not available yet.
+          </p>
         ) : (
           <>
-            <h2 className="mt-7 text-[17px] font-semibold" style={{ color: INK }}>Popular</h2>
+            <h2
+              className="mt-7 text-[17px] font-semibold"
+              style={{ color: INK }}
+            >
+              Popular
+            </h2>
+
             {list.length === 0 ? (
-              <p className="mt-4 text-sm" style={{ color: MUTED }}>No plugins match “{q}”.</p>
+              <p className="mt-4 text-sm" style={{ color: MUTED }}>
+                No plugins match “{q}”.
+              </p>
             ) : (
               <ul className="mt-3 grid gap-x-12 md:grid-cols-2">
                 {list.map((p) => {
                   const Icon = p.icon;
+
                   return (
                     <li key={p.id}>
                       <button
@@ -439,17 +728,46 @@ export default function PluginsPage({
                         disabled={!p.available}
                         className="flex w-full items-center gap-3.5 rounded-lg px-2 py-3.5 text-left transition enabled:hover:bg-slate-50 disabled:cursor-default"
                       >
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white" style={{ border: `1px solid ${LINE}` }}>
-                          <Icon size={20} style={{ color: p.tint, opacity: p.available ? 1 : 0.55 }} />
+                        <span
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white"
+                          style={{ border: `1px solid ${LINE}` }}
+                        >
+                          <Icon
+                            size={20}
+                            style={{
+                              color: p.tint,
+                              opacity: p.available ? 1 : 0.55,
+                            }}
+                          />
                         </span>
+
                         <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-semibold" style={{ color: p.available ? INK : MUTED }}>{p.name}</span>
-                          <span className="block truncate text-[13px]" style={{ color: MUTED }}>{p.description}</span>
+                          <span
+                            className="block text-sm font-semibold"
+                            style={{
+                              color: p.available ? INK : MUTED,
+                            }}
+                          >
+                            {p.name}
+                          </span>
+
+                          <span
+                            className="block truncate text-[13px]"
+                            style={{ color: MUTED }}
+                          >
+                            {p.description}
+                          </span>
                         </span>
+
                         {p.available ? (
                           <Plus size={18} style={{ color: INK }} />
                         ) : (
-                          <span className="shrink-0 text-xs" style={{ color: MUTED }}>Coming soon</span>
+                          <span
+                            className="shrink-0 text-xs"
+                            style={{ color: MUTED }}
+                          >
+                            Coming soon
+                          </span>
                         )}
                       </button>
                     </li>
