@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useId } from "react";
 import { useProfileGate } from "../../components/ProfileGate";
 import { MarkdownText, CopyButton } from "../../components/ChatMarkdown";
 import PluginsPage from "../../components/PluginsPage";
@@ -11,9 +11,12 @@ import {
   ArrowUp,
   Bookmark,
   Calculator,
+  Calendar,
   Database,
   GitBranch,
+  Globe,
   Monitor,
+  Paperclip,
   SquarePen,
   Building,
   CalendarClock,
@@ -128,13 +131,35 @@ const API_BASE_URL = (
 
 const THREADS_STORAGE_KEY = "solora_workspace_threads";
 
-type AgentAction = { label: string; page: string };
+// Buttons the backend can attach to a reply.
+//  - "navigate": go to an app page / internal route
+//  - "prompt":   send `prompt` back to the chat as if the user typed it
+type ChatAction =
+  | { id: string; label: string; kind: "navigate"; to: string }
+  | { id: string; label: string; kind: "prompt"; prompt: string };
+
+type StructuredEmail = {
+  id: string;
+  sender: string;
+  email: string;
+  subject: string;
+  date: string;
+  snippet: string;
+  isLatest?: boolean;
+};
+
+type StructuredOptions = {
+  question: string;
+  choices: { id: string; label: string; value: string }[];
+};
 
 type Msg = {
   id: string;
   role: "user" | "assistant";
   text: string;
-  actions?: AgentAction[];
+  actions?: ChatAction[];
+  emails?: StructuredEmail[];
+  options?: StructuredOptions;
   seconds?: number;
   workflow?: WorkflowDesign;
 };
@@ -146,7 +171,15 @@ type Thread = {
   messages: Msg[];
 };
 
-type AgentReply = { text: string; actions?: AgentAction[]; agent?: string; model?: string; workflow?: WorkflowDesign };
+type AgentReply = {
+  text: string;
+  actions?: ChatAction[];
+  emails?: StructuredEmail[];
+  options?: StructuredOptions;
+  agent?: string;
+  model?: string;
+  workflow?: WorkflowDesign;
+};
 
 interface ApiResponse<T = any> {
   success?: boolean;
@@ -158,6 +191,53 @@ interface ApiResponse<T = any> {
 interface GuestSession {
   sessionId: string;
   expiresIn: number;
+}
+
+// Accepts the new backend shape ({ kind, to | prompt }) and the legacy one
+// ({ label, page }), and drops anything malformed or unsafe.
+function normalizeActions(raw: unknown): ChatAction[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: ChatAction[] = [];
+  raw.forEach((a: any, i: number) => {
+    if (!a || typeof a.label !== "string") return;
+    const id = typeof a.id === "string" ? a.id : `action_${i}`;
+    if (a.kind === "prompt" && typeof a.prompt === "string") {
+      out.push({ id, label: a.label, kind: "prompt", prompt: a.prompt });
+    } else if (a.kind === "navigate" && typeof a.to === "string" && !a.to.startsWith("//")) {
+      out.push({ id, label: a.label, kind: "navigate", to: a.to });
+    } else if (typeof a.page === "string") {
+      out.push({ id, label: a.label, kind: "navigate", to: a.page }); // legacy
+    }
+  });
+  return out.length ? out : undefined;
+}
+
+function normalizeEmails(raw: unknown): StructuredEmail[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  return raw
+    .filter((e: any) => e && typeof e === "object" && typeof e.id === "string")
+    .map((e: any) => ({
+      id: e.id,
+      sender: str(e.sender) || str(e.email) || "Unknown sender",
+      email: str(e.email),
+      subject: str(e.subject) || "(no subject)",
+      date: str(e.date),
+      snippet: str(e.snippet),
+      isLatest: e.isLatest === true,
+    }));
+}
+
+function normalizeOptions(raw: any): StructuredOptions | undefined {
+  if (!raw || typeof raw.question !== "string" || !Array.isArray(raw.choices)) return undefined;
+  const choices = raw.choices
+    .filter((c: any) => c && typeof c.label === "string")
+    .map((c: any, i: number) => ({
+      id: typeof c.id === "string" ? c.id : `choice_${i}`,
+      label: c.label,
+      value: typeof c.value === "string" ? c.value : c.label,
+    }));
+  return choices.length >= 2 ? { question: raw.question, choices } : undefined;
 }
 
 async function readApiResponse<T>(response: Response): Promise<ApiResponse<T>> {
@@ -186,7 +266,7 @@ async function createGuestSession(): Promise<GuestSession> {
   return result.data;
 }
 
-// CHANGED: Using /api/guest/chat but passing the taxflowUserId
+// Uses /api/guest/chat and passes the taxflowUserId
 async function sendChatMessage(message: string, sessionId: string): Promise<AgentReply> {
   let taxflowUserId: number | undefined;
   try {
@@ -207,10 +287,13 @@ async function sendChatMessage(message: string, sessionId: string): Promise<Agen
   const result = await readApiResponse<{
     sessionId?: string;
     message?: string;
+    responseType?: "text" | "structured";
     agent?: string;
     model?: string;
     provider?: string;
-    actions?: AgentAction[];
+    emails?: unknown;
+    options?: unknown;
+    actions?: unknown;
     workflow?: unknown;
   }>(response);
 
@@ -226,7 +309,9 @@ async function sendChatMessage(message: string, sessionId: string): Promise<Agen
     text: result.data.message,
     agent: result.data.agent,
     model: result.data.model,
-    actions: result.data.actions,
+    actions: normalizeActions(result.data.actions),
+    emails: normalizeEmails(result.data.emails),
+    options: normalizeOptions(result.data.options),
     workflow: parseDesign(result.data.workflow),
   };
 }
@@ -295,8 +380,82 @@ function TypingHeadline({ name }: { name: string }) {
 }
 
 // --------------------------------------------------
-// Prompt box
+// Prompt box (ChatGPT-style: "+" menu, attachments, auto-grow, send)
 // --------------------------------------------------
+
+type ToolId = "web" | "gmail" | "calendar";
+
+type PromptSubmit = { files: File[]; tools: ToolId[] };
+
+const MAX_FILES = 5;
+const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per file
+const LINE_PX = 24; // matches leading-6
+const MAX_TEXTAREA_PX = 200; // auto-grow stops here, then it scrolls
+
+const ACCEPTED_FILES = "image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt";
+
+const TOOL_META: Record<ToolId, { label: string; hint: string; icon: React.ElementType }> = {
+  web: { label: "Web search", hint: "Search the web for current info", icon: Globe },
+  gmail: { label: "Gmail", hint: "Read and manage Gmail", icon: Mail },
+  calendar: { label: "Google Calendar", hint: "Manage events", icon: Calendar },
+};
+
+const fileKey = (f: File) => `${f.name}-${f.size}-${f.lastModified}`;
+
+function formatBytes(n: number) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function AttachmentChip({ file, onRemove }: { file: File; onRemove: () => void }) {
+  const isImage = file.type.startsWith("image/");
+  const [src, setSrc] = useState<string | null>(null);
+
+  // Object URLs must be revoked or they leak for the life of the page.
+  useEffect(() => {
+    if (!isImage) return;
+    const url = URL.createObjectURL(file);
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file, isImage]);
+
+  return (
+    <div
+      className="group flex max-w-[220px] items-center gap-2 rounded-xl bg-white py-1.5 pl-1.5 pr-1 shadow-sm"
+      style={{ border: `1px solid ${LINE}` }}
+    >
+      <span
+        className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg"
+        style={{ backgroundColor: "#F1F5F9", color: MUTED }}
+      >
+        {isImage && src ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={src} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <FileText size={17} />
+        )}
+      </span>
+      <span className="min-w-0 leading-tight">
+        <span className="block truncate text-[12.5px] font-medium" style={{ color: INK }}>
+          {file.name}
+        </span>
+        <span className="block text-[11px]" style={{ color: MUTED }}>
+          {formatBytes(file.size)}
+        </span>
+      </span>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Remove ${file.name}`}
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition hover:bg-slate-100"
+        style={{ color: MUTED }}
+      >
+        <X size={13} />
+      </button>
+    </div>
+  );
+}
 
 function PromptBox({
   value,
@@ -304,47 +463,360 @@ function PromptBox({
   onSubmit,
   disabled,
   placeholder,
-  rows = 3,
+  rows = 1,
   inputRef,
 }: {
   value: string;
   onChange: (v: string) => void;
-  onSubmit: () => void;
+  onSubmit: (payload?: PromptSubmit) => void;
   disabled?: boolean;
   placeholder: string;
+  /** Minimum visible rows. The box still auto-grows up to MAX_TEXTAREA_PX. */
   rows?: number;
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
 }) {
+  const innerRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const menuWrapRef = useRef<HTMLDivElement>(null);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
+  const [tools, setTools] = useState<ToolId[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  // Keep our own ref AND the parent's ref pointed at the same textarea.
+  const setRefs = (el: HTMLTextAreaElement | null) => {
+    innerRef.current = el;
+    if (inputRef) (inputRef as React.MutableRefObject<HTMLTextAreaElement | null>).current = el;
+  };
+
+  // Auto-grow: reset to "auto" so it can also shrink, then fit to content.
+  useEffect(() => {
+    const el = innerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const next = Math.min(el.scrollHeight, MAX_TEXTAREA_PX);
+    el.style.height = `${next}px`;
+    el.style.overflowY = el.scrollHeight > MAX_TEXTAREA_PX ? "auto" : "hidden";
+  }, [value, rows]);
+
+  // Close the "+" menu on outside click or Escape.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!menuWrapRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
+  function addFiles(incoming: File[]) {
+    if (incoming.length === 0) return;
+    setError(null);
+
+    const tooBig = incoming.filter((f) => f.size > MAX_FILE_BYTES);
+    const ok = incoming.filter((f) => f.size <= MAX_FILE_BYTES);
+
+    setFiles((prev) => {
+      const seen = new Set(prev.map(fileKey));
+      const merged = [...prev, ...ok.filter((f) => !seen.has(fileKey(f)))];
+      if (merged.length > MAX_FILES) setError(`You can attach up to ${MAX_FILES} files.`);
+      return merged.slice(0, MAX_FILES);
+    });
+
+    if (tooBig.length > 0) {
+      setError(`${tooBig[0].name} is larger than ${MAX_FILE_BYTES / (1024 * 1024)} MB.`);
+    }
+  }
+
+  function onFilesPicked(e: React.ChangeEvent<HTMLInputElement>) {
+    addFiles(Array.from(e.target.files ?? []));
+    e.target.value = ""; // lets the user pick the same file again after removing it
+  }
+
+  function toggleTool(id: ToolId) {
+    setTools((prev) => (prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id]));
+    setMenuOpen(false);
+    innerRef.current?.focus();
+  }
+
+  const canSend = !disabled && value.trim().length > 0;
+
+  function submit() {
+    if (!canSend) return;
+    onSubmit({ files, tools });
+    setFiles([]); // attachments belong to one message; tools stay on until removed
+    setError(null);
+  }
+
+  const hasChips = files.length > 0 || tools.length > 0;
+
   return (
-    <div
-      className="rounded-2xl bg-[#FCFCFC] transition-colors focus-within:border-[#0E8A63]"
-      style={{ border: `2px solid ${ACCENT_SOFT}` }}
-    >
-      <textarea
-        ref={inputRef}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            onSubmit();
-          }
-        }}
-        rows={rows}
-        placeholder={placeholder}
-        className="block w-full resize-none bg-transparent px-4 pt-3.5 text-[15px] text-slate-800 outline-none placeholder:text-[#94A3B8]"
-      />
-      <div className="flex justify-end px-3 pb-3">
-        <button
-          onClick={onSubmit}
-          disabled={disabled || !value.trim()}
-          aria-label="Send"
-          className="flex h-8 w-8 items-center justify-center rounded-full text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-          style={{ backgroundColor: ACCENT }}
-        >
-          {disabled ? <Loader2 size={15} className="animate-spin" /> : <ArrowUp size={16} />}
-        </button>
+    <div className="relative">
+      <div
+        className="rounded-[26px] bg-[#FCFCFC] shadow-[0_2px_12px_rgba(11,27,54,0.06)] transition-shadow focus-within:shadow-[0_4px_20px_rgba(11,27,54,0.10)]"
+        style={{ border: `1px solid ${BORDER}` }}
+      >
+        {/* Attachment + tool chips */}
+        {hasChips && (
+          <div className="flex flex-wrap gap-2 px-3 pt-3">
+            {files.map((f) => (
+              <AttachmentChip
+                key={fileKey(f)}
+                file={f}
+                onRemove={() => setFiles((prev) => prev.filter((x) => fileKey(x) !== fileKey(f)))}
+              />
+            ))}
+            {tools.map((id) => {
+              const { label, icon: Icon } = TOOL_META[id];
+              return (
+                <span
+                  key={id}
+                  className="inline-flex items-center gap-1.5 rounded-full py-1.5 pl-3 pr-1.5 text-[12.5px] font-medium"
+                  style={{ backgroundColor: "#E6EEE8", color: "#1E6B4F" }}
+                >
+                  <Icon size={13} />
+                  {label}
+                  <button
+                    type="button"
+                    onClick={() => setTools((prev) => prev.filter((t) => t !== id))}
+                    aria-label={`Remove ${label}`}
+                    className="flex h-5 w-5 items-center justify-center rounded-full transition hover:bg-black/10"
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="flex items-end gap-1.5 p-2.5">
+          {/* "+" button and its pop-up menu */}
+          <div ref={menuWrapRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-label="Add attachments and tools"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              className="flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-slate-100"
+              style={{ border: `1px solid ${LINE}`, color: INK }}
+            >
+              <Plus size={18} className={`transition-transform duration-200 ${menuOpen ? "rotate-45" : ""}`} />
+            </button>
+
+            {menuOpen && (
+              <div
+                role="menu"
+                className="absolute bottom-full left-0 z-30 mb-2 w-[290px] origin-bottom-left rounded-2xl bg-white p-1.5 shadow-[0_8px_30px_rgba(11,27,54,0.16)] animate-in fade-in zoom-in-95 duration-150"
+                style={{ border: `1px solid ${LINE}` }}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-slate-100"
+                >
+                  <Paperclip size={18} style={{ color: "#475569" }} />
+                  <span className="text-[14px] font-medium" style={{ color: INK }}>
+                    Add photos &amp; files
+                  </span>
+                </button>
+
+                <div className="mx-2 my-1 h-px" style={{ backgroundColor: LINE }} />
+
+                {(Object.keys(TOOL_META) as ToolId[]).map((id) => {
+                  const { label, hint, icon: Icon } = TOOL_META[id];
+                  const on = tools.includes(id);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={on}
+                      onClick={() => toggleTool(id)}
+                      className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-slate-100"
+                    >
+                      <Icon size={18} style={{ color: "#475569" }} />
+                      <span className="min-w-0 flex-1 leading-tight">
+                        <span className="block text-[14px] font-medium" style={{ color: INK }}>{label}</span>
+                        <span className="block text-[12px]" style={{ color: MUTED }}>{hint}</span>
+                      </span>
+                      {on && <Check size={16} style={{ color: ACCENT }} />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Hidden native file picker, opened by "Add photos & files" */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept={ACCEPTED_FILES}
+              onChange={onFilesPicked}
+              className="hidden"
+              tabIndex={-1}
+            />
+          </div>
+
+          {/* Auto-growing, borderless textarea */}
+          <textarea
+            ref={setRefs}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => {
+              // Don't submit while an IME (e.g. Japanese/Chinese) is composing.
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                submit();
+              }
+            }}
+            onPaste={(e) => {
+              const pasted = Array.from(e.clipboardData.files);
+              if (pasted.length > 0) {
+                e.preventDefault();
+                addFiles(pasted);
+              }
+            }}
+            rows={1}
+            placeholder={placeholder}
+            style={{ minHeight: rows * LINE_PX + 12 }}
+            className="min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-[15px] leading-6 text-slate-800 outline-none placeholder:text-[#94A3B8]"
+          />
+
+          {/* Send button: gray when empty, black when there is text */}
+          <button
+            type="button"
+            onClick={submit}
+            disabled={!canSend}
+            aria-label="Send"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition disabled:cursor-not-allowed"
+            style={
+              canSend
+                ? { backgroundColor: INK, color: "#FFFFFF" }
+                : { backgroundColor: "#E2E8F0", color: "#94A3B8" }
+            }
+          >
+            {disabled ? <Loader2 size={16} className="animate-spin" /> : <ArrowUp size={17} strokeWidth={2.4} />}
+          </button>
+        </div>
       </div>
+
+      {error && (
+        <p className="mt-1.5 px-3 text-xs text-red-600" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// --------------------------------------------------
+// Structured reply widgets (email cards, option picker)
+// --------------------------------------------------
+
+function EmailCards({ emails }: { emails: StructuredEmail[] }) {
+  if (emails.length === 0) return null;
+  return (
+    <ul className="mt-4 space-y-2.5">
+      {emails.map((e) => (
+        <li
+          key={e.id}
+          className="rounded-2xl bg-white p-3.5 shadow-[0_1px_3px_rgba(11,27,54,0.05)]"
+          style={{ border: `1px solid ${LINE}` }}
+        >
+          <div className="flex items-start gap-3">
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold"
+              style={{ backgroundColor: "#E6EEE8", color: "#1E6B4F" }}
+              aria-hidden
+            >
+              {(e.sender || e.email || "?").charAt(0).toUpperCase()}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="truncate text-[14px] font-semibold" style={{ color: INK }}>{e.sender}</p>
+                <span className="shrink-0 text-[12px]" style={{ color: MUTED }}>{e.date}</span>
+              </div>
+              {e.email && <p className="truncate text-[12px]" style={{ color: MUTED }}>{e.email}</p>}
+              <p className="mt-1.5 flex items-center gap-2 text-[14px] font-medium" style={{ color: INK }}>
+                <span className="min-w-0 truncate">{e.subject}</span>
+                {e.isLatest && (
+                  <span
+                    className="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+                    style={{ backgroundColor: "#E6EEE8", color: "#1E6B4F" }}
+                  >
+                    Latest
+                  </span>
+                )}
+              </p>
+              {e.snippet && (
+                <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug" style={{ color: MUTED }}>{e.snippet}</p>
+              )}
+            </div>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function OptionsPicker({ options, onPick }: { options: StructuredOptions; onPick: (value: string) => void }) {
+  const name = useId();
+  const [selected, setSelected] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+
+  return (
+    <div className="mt-4 rounded-2xl bg-white p-4" style={{ border: `1px solid ${LINE}` }}>
+      <p className="text-[14px] font-semibold" style={{ color: INK }}>{options.question}</p>
+      <div role="radiogroup" aria-label={options.question} className="mt-3 space-y-2">
+        {options.choices.map((c) => {
+          const on = selected === c.id;
+          return (
+            <label
+              key={c.id}
+              className={`flex cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] transition ${sent ? "cursor-default opacity-60" : "hover:bg-slate-50"}`}
+              style={{ border: `1px solid ${on ? INK : LINE}`, color: INK }}
+            >
+              <input
+                type="radio"
+                name={name}
+                checked={on}
+                disabled={sent}
+                onChange={() => setSelected(c.id)}
+                className="h-4 w-4 accent-[#0B1B36]"
+              />
+              {c.label}
+            </label>
+          );
+        })}
+      </div>
+      <button
+        onClick={() => {
+          const choice = options.choices.find((c) => c.id === selected);
+          if (!choice || sent) return;
+          setSent(true);
+          onPick(choice.value);
+        }}
+        disabled={!selected || sent}
+        className="mt-3 inline-flex items-center gap-2 rounded-md px-4 py-2 text-[14px] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+        style={{ backgroundColor: INK }}
+      >
+        {sent ? "Sent" : "Continue"} {!sent && <ArrowRight size={14} />}
+      </button>
     </div>
   );
 }
@@ -782,7 +1254,16 @@ export default function WorkflowsPage({
     if (window.innerWidth < 768) setSidebarOpen(false);
     try {
       const saved = sessionStorage.getItem(THREADS_STORAGE_KEY);
-      if (saved) setThreads(JSON.parse(saved));
+      if (saved) {
+        const parsed: Thread[] = JSON.parse(saved);
+        // Older saved replies stored actions as { label, page }; upgrade them.
+        setThreads(
+          parsed.map((t) => ({
+            ...t,
+            messages: t.messages.map((m) => ({ ...m, actions: normalizeActions(m.actions) })),
+          }))
+        );
+      }
     } catch {}
     setHydrated(true);
   }, []);
@@ -860,7 +1341,16 @@ export default function WorkflowsPage({
         ...t,
         messages: [
           ...t.messages,
-          { id: uid(), role: "assistant", text: result.reply.text, actions: result.reply.actions, workflow: result.reply.workflow, seconds: elapsed() },
+          {
+            id: uid(),
+            role: "assistant",
+            text: result.reply.text,
+            actions: result.reply.actions,
+            emails: result.reply.emails,
+            options: result.reply.options,
+            workflow: result.reply.workflow,
+            seconds: elapsed(),
+          },
         ],
       }));
     } catch (error) {
@@ -883,7 +1373,14 @@ export default function WorkflowsPage({
     }
   }
 
-  function startChat(text: string) {
+  // The backend does not accept attachments yet, so be upfront about it.
+  function warnIfFilesDropped(payload?: PromptSubmit) {
+    if (payload && payload.files.length > 0) {
+      setNotice("File uploads aren't supported by Solora yet, so your message was sent without the attachments.");
+    }
+  }
+
+  function startChat(text: string, payload?: PromptSubmit) {
     const t = text.trim();
     if (!t) return;
     const id = uid();
@@ -894,13 +1391,15 @@ export default function WorkflowsPage({
     setMobileChat(true);
     setPane("editor");
     setPrompt("");
+    warnIfFilesDropped(payload);
     send(t, id);
   }
 
-  function submitChatInput() {
+  function submitChatInput(payload?: PromptSubmit) {
     if (!active || pending || !chatInput.trim()) return;
     const text = chatInput;
     setChatInput("");
+    warnIfFilesDropped(payload);
     send(text, active.id);
   }
 
@@ -925,13 +1424,22 @@ export default function WorkflowsPage({
     if (id === activeId) goHome();
   }
 
-  function runAction(action: AgentAction) {
-    if (action.page === "Workflows") {
+  function runAction(action: ChatAction) {
+    if (action.kind === "prompt") {
+      if (active) send(action.prompt, active.id);
+      return;
+    }
+    const to = action.to;
+    if (to === "Workflows" || to === "/workflows") {
       goHome();
       return;
     }
-    if (onNavigate) onNavigate(action.page);
-    else setNotice(`Open ${action.page} from the TaxFlow menu.`);
+    if (to.startsWith("/plugins")) {
+      openPlugins();
+      return;
+    }
+    if (onNavigate) onNavigate(to);
+    else setNotice(`Open ${to} from the TaxFlow menu.`);
   }
 
   function exitWorkspace() {
@@ -1246,16 +1754,24 @@ export default function WorkflowsPage({
                               </p>
                             )}
                             <MarkdownText text={m.text} />
+                            {m.emails && m.emails.length > 0 && <EmailCards emails={m.emails} />}
+                            {m.options && (
+                              <OptionsPicker
+                                options={m.options}
+                                onPick={(value) => send(value, active.id)}
+                              />
+                            )}
                             {m.actions && m.actions.length > 0 && (
                               <div className="mt-4 flex flex-wrap gap-2">
                                 {m.actions.map((a) => (
                                   <button
-                                    key={a.label}
+                                    key={a.id}
                                     onClick={() => runAction(a)}
-                                    className="inline-flex items-center gap-2 rounded-md px-3.5 py-2 text-[14px] font-semibold text-white transition hover:opacity-90"
+                                    disabled={a.kind === "prompt" && pending}
+                                    className="inline-flex items-center gap-2 rounded-md px-3.5 py-2 text-[14px] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                                     style={{ backgroundColor: INK }}
                                   >
-                                    {a.label} <ArrowRight size={14} />
+                                    {a.label} {a.kind === "navigate" && <ArrowRight size={14} />}
                                   </button>
                                 ))}
                               </div>
@@ -1291,7 +1807,6 @@ export default function WorkflowsPage({
                     onSubmit={submitChatInput}
                     disabled={pending}
                     placeholder="Ask Solora AI…"
-                    rows={2}
                     inputRef={chatPromptRef}
                   />
                   <p className="mt-2 text-center text-[11px]" style={{ color: MUTED }}>
@@ -1328,8 +1843,9 @@ export default function WorkflowsPage({
                     <PromptBox
                       value={prompt}
                       onChange={setPrompt}
-                      onSubmit={() => startChat(prompt)}
+                      onSubmit={(p) => startChat(prompt, p)}
                       placeholder="Ask Solora AI to set up a tax automation…"
+                      rows={2}
                       inputRef={homePromptRef}
                     />
                   </div>

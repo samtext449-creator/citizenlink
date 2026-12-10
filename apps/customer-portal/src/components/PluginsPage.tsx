@@ -192,9 +192,9 @@ export default function PluginsPage({ onSessionExpired }: { onSessionExpired?: (
 
   // Load state on mount and check for OAuth redirect parameters
   useEffect(() => {
-    // Check if we just came back from OAuth (Google adds ?code= and ?state=)
+    // Check if we just came back from OAuth (backend redirects with ?plugin=gmail&status=connected)
     const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.has('code') && urlParams.has('state')) {
+    if (urlParams.get('plugin') === 'gmail' && urlParams.get('status') === 'connected') {
       localStorage.setItem("gmail_connected", "true");
       // Clean the URL so it looks nice
       window.history.replaceState({}, document.title, window.location.pathname);
@@ -226,8 +226,22 @@ export default function PluginsPage({ onSessionExpired }: { onSessionExpired?: (
     }
   };
 
-  const handleUninstall = (id: string) => {
-    if (id === "gmail") handleConnectStatusChange(false);
+  const handleUninstall = async (id: string) => {
+    if (id === "gmail") {
+      try {
+        // Call the backend to revoke the tokens and delete the DB row
+        await fetch(`${API_BASE_URL}/plugins/gmail/disconnect`, {
+          method: "POST",
+          headers: { Accept: "application/json" },
+          credentials: "same-origin",
+        });
+      } catch (e) {
+        console.warn("Backend failed to revoke connection, but clearing frontend state anyway.", e);
+      }
+
+      // Clear frontend state regardless of backend response
+      handleConnectStatusChange(false);
+    }
     setActiveMenu(null);
   };
 
