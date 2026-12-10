@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -10,9 +10,7 @@ import {
   CalendarDays,
   FolderOpen,
   FileSpreadsheet,
-  Inbox,
   Plus,
-  RefreshCw,
   Search as SearchIcon,
   MoreHorizontal,
 } from "lucide-react";
@@ -85,16 +83,6 @@ const PLUGINS: PluginDef[] = [
 // Gmail API
 // --------------------------------------------------
 
-export interface GmailMessageSummary {
-  id: string;
-  threadId: string;
-  from: string;
-  to: string;
-  subject: string;
-  date: string;
-  snippet: string;
-}
-
 class GmailError extends Error {
   constructor(
     public status: number,
@@ -107,7 +95,6 @@ class GmailError extends Error {
 
 async function parse(res: Response) {
   let body: any = null;
-
   try {
     body = await res.json();
   } catch {
@@ -146,69 +133,10 @@ async function startGmailAuthorization(): Promise<string> {
   return body.authorizationUrl;
 }
 
-async function fetchGmailMessages(
-  maxResults: number,
-  query?: string
-): Promise<GmailMessageSummary[]> {
-  const params = new URLSearchParams({
-    maxResults: String(maxResults),
-  });
-
-  if (query?.trim()) {
-    params.set("query", query.trim());
-  }
-
-  const res = await fetch(
-    `${API_BASE_URL}/plugins/gmail/messages?${params.toString()}`,
-    {
-      method: "GET",
-      credentials: "same-origin",
-      headers: {
-        Accept: "application/json",
-      },
-      cache: "no-store",
-    }
-  );
-
-  const body = await parse(res);
-
-  return Array.isArray(body.data?.messages) ? body.data.messages : [];
-}
-
-// --------------------------------------------------
-// Helpers
-// --------------------------------------------------
-
-function senderName(from?: string) {
-  if (!from) return "Unknown sender";
-  const m = from.match(/^\s*"?([^"<]+?)"?\s*<([^>]+)>/);
-  return (m?.[1] || m?.[2] || from).trim();
-}
-
-function senderEmail(from?: string) {
-  const m = from?.match(/<([^>]+)>/);
-  return m?.[1] || (from?.includes("@") ? from : "");
-}
-
-function formatDate(raw?: string) {
-  if (!raw) return "";
-  const d = new Date(raw);
-  if (isNaN(d.getTime())) return "";
-
-  const now = new Date();
-  return d.toDateString() === now.toDateString()
-    ? d.toLocaleTimeString("en-KE", { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleDateString("en-KE", {
-        day: "numeric",
-        month: "short",
-        year: d.getFullYear() === now.getFullYear() ? undefined : "numeric",
-      });
-}
-
 type ConnState = "checking" | "not_connected" | "pending" | "connected" | "reconnect" | "error";
 
 // --------------------------------------------------
-// Gmail detail: connection + inbox
+// Gmail detail: Connection ONLY (No inbox fetch)
 // --------------------------------------------------
 
 function GmailDetail({
@@ -221,70 +149,25 @@ function GmailDetail({
   onConnectStatusChange: (connected: boolean) => void;
 }) {
   const [conn, setConn] = useState<ConnState>("checking");
-  const [messages, setMessages] = useState<GmailMessageSummary[]>([]);
-  const [loading, setLoading] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [activeQuery, setActiveQuery] = useState("");
-  const [open, setOpen] = useState<GmailMessageSummary | null>(null);
-
-  const load = useCallback(
-    async (q: string) => {
-      setLoading(true);
-      setError(null);
-
-      try {
-        const list = await fetchGmailMessages(15, q);
-        setMessages(list);
-        setConn("connected");
-        onConnectStatusChange(true);
-
-        try {
-          sessionStorage.removeItem(PENDING_KEY);
-        } catch {}
-      } catch (e) {
-        const status = e instanceof GmailError ? e.status : 0;
-        setMessages([]);
-
-        if (status === 401) {
-          setConn("error");
-          setError("Your session has expired. Please sign in again.");
-          onSessionExpired?.();
-          return;
-        }
-
-        if (status === 404) {
-          let waiting = false;
-          try {
-            waiting = sessionStorage.getItem(PENDING_KEY) === "1";
-          } catch {}
-          setConn(waiting ? "pending" : "not_connected");
-          onConnectStatusChange(false);
-        } else if (status === 403) {
-          setConn("reconnect");
-          setError("Gmail access has expired or been revoked. Please reconnect.");
-          onConnectStatusChange(false);
-        } else if (status === 400) {
-          setError("That search could not be used. Try a different one.");
-        } else if (status === 409) {
-          setConn("error");
-          setError("There is a problem with your Gmail connection. Please report it to support.");
-        } else {
-          setConn((c) => (c === "connected" ? c : "error"));
-          setError("Unable to load your Gmail messages. Please try again.");
-        }
-      } finally {
-        setLoading(false);
-      }
-    },
-    [onSessionExpired, onConnectStatusChange]
-  );
 
   useEffect(() => {
-    load("");
-    return () => setMessages([]);
-  }, [load]);
+    // Check if we just came back from Google OAuth
+    let waiting = false;
+    try {
+      waiting = sessionStorage.getItem(PENDING_KEY) === "1";
+    } catch {}
+
+    if (waiting) {
+      setConn("connected");
+      onConnectStatusChange(true);
+      try { sessionStorage.removeItem(PENDING_KEY); } catch {}
+    } else {
+      // We rely on localStorage from the parent to know if it's connected
+      setConn("connected"); 
+    }
+  }, [onConnectStatusChange]);
 
   async function connect() {
     setConnecting(true);
@@ -306,12 +189,6 @@ function GmailDetail({
       }
       setConnecting(false);
     }
-  }
-
-  function submitSearch() {
-    setActiveQuery(query);
-    setOpen(null);
-    load(query);
   }
 
   const statusLabel: Record<ConnState, string> = {
@@ -393,115 +270,16 @@ function GmailDetail({
             <AlertCircle size={15} className="shrink-0" />
             {error}
           </span>
-          <button onClick={() => load(activeQuery)} className="font-semibold underline">
-            Retry
-          </button>
         </div>
       )}
 
       {conn === "connected" && (
-        <div className="mt-7">
-          <div className="flex items-center gap-2">
-            <div
-              className="flex flex-1 items-center gap-2 rounded-md bg-white px-3 py-2"
-              style={{ border: `1px solid ${LINE}` }}
-            >
-              <SearchIcon size={15} style={{ color: MUTED }} />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && submitSearch()}
-                placeholder="Search mail, e.g. from:kra.go.ke"
-                className="w-full bg-transparent text-sm outline-none placeholder:text-[#94A3B8]"
-                style={{ color: INK }}
-              />
-            </div>
-
-            <button
-              onClick={() => load(activeQuery)}
-              aria-label="Refresh inbox"
-              className="flex h-[38px] w-[38px] items-center justify-center rounded-md bg-white transition hover:bg-slate-50"
-              style={{ border: `1px solid ${LINE}`, color: INK }}
-            >
-              <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
-            </button>
-          </div>
-
-          <div className="mt-4 overflow-hidden rounded-md bg-white" style={{ border: `1px solid ${LINE}` }}>
-            {loading && messages.length === 0 ? (
-              <div className="space-y-px">
-                {[0, 1, 2, 3].map((i) => (
-                  <div key={i} className="animate-pulse p-4">
-                    <div className="h-3.5 w-1/3 rounded bg-[#E2E8F0]" />
-                    <div className="mt-2.5 h-3 w-3/4 rounded bg-[#E2E8F0]" />
-                  </div>
-                ))}
-              </div>
-            ) : messages.length === 0 ? (
-              <div className="px-6 py-12 text-center">
-                <Inbox size={22} className="mx-auto" style={{ color: MUTED }} />
-                <p className="mt-2 text-sm font-semibold" style={{ color: INK }}>
-                  {activeQuery ? "No emails match your search" : "Your inbox is empty"}
-                </p>
-                <p className="mt-1 text-sm" style={{ color: MUTED }}>
-                  {activeQuery ? "Try a different sender, subject or keyword." : "New emails will show up here."}
-                </p>
-              </div>
-            ) : (
-              messages.map((m, i) => {
-                const isOpen = open?.id === m.id;
-                return (
-                  <div key={m.id} style={i > 0 ? { borderTop: `1px solid ${LINE}` } : undefined}>
-                    <button
-                      onClick={() => setOpen(isOpen ? null : m)}
-                      className={`block w-full px-4 py-3.5 text-left transition hover:bg-[#F8FAFC] ${
-                        isOpen ? "bg-[#F8FAFC]" : ""
-                      }`}
-                    >
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className="truncate text-sm font-semibold" style={{ color: INK }}>
-                          {senderName(m.from)}
-                        </span>
-                        <span className="shrink-0 text-xs" style={{ color: MUTED }}>
-                          {formatDate(m.date)}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 truncate text-[13px] font-medium" style={{ color: "#334155" }}>
-                        {m.subject || "(no subject)"}
-                      </p>
-                      {!isOpen && (
-                        <p className="mt-0.5 truncate text-[13px]" style={{ color: MUTED }}>
-                          {m.snippet}
-                        </p>
-                      )}
-                    </button>
-
-                    {isOpen && (
-                      <div className="px-4 pb-4 text-[13px]" style={{ color: "#334155" }}>
-                        <dl className="grid grid-cols-[56px_1fr] gap-y-1">
-                          <dt style={{ color: MUTED }}>From</dt>
-                          <dd className="break-words">
-                            {senderName(m.from)}{" "}
-                            {senderEmail(m.from) && (
-                              <span style={{ color: MUTED }}>&lt;{senderEmail(m.from)}&gt;</span>
-                            )}
-                          </dd>
-                          <dt style={{ color: MUTED }}>To</dt>
-                          <dd className="break-words">{m.to || "—"}</dd>
-                          <dt style={{ color: MUTED }}>Date</dt>
-                          <dd>{m.date ? new Date(m.date).toLocaleString("en-KE") : "—"}</dd>
-                        </dl>
-                        <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed">{m.snippet}</p>
-                        <p className="mt-3 text-xs" style={{ color: MUTED }}>
-                          Preview only. Full message view is coming soon.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
+        <div className="mt-8 rounded-xl border border-slate-200 bg-[#F8FAFC] p-6 text-center">
+          <CheckCircle2 size={32} className="mx-auto text-emerald-500 mb-3" />
+          <h3 className="text-lg font-semibold text-slate-900">Gmail is connected</h3>
+          <p className="mt-2 text-sm text-slate-500 max-w-md mx-auto">
+            Solora AI now has permission to read your emails. You can go back to the chat and ask it to fetch emails for you.
+          </p>
         </div>
       )}
     </div>
@@ -521,8 +299,14 @@ export default function PluginsPage({
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   
-  // Track which plugins are "connected" so we can show + or ...
-  const [isGmailConnected, setIsGmailConnected] = useState(false);
+  // Persist connection state in localStorage so it survives page refreshes
+  const [isGmailConnected, setIsGmailConnected] = useState(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("gmail_connected") === "true";
+    }
+    return false;
+  });
+
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -537,6 +321,17 @@ export default function PluginsPage({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  const handleConnectStatusChange = (connected: boolean) => {
+    setIsGmailConnected(connected);
+    if (typeof window !== "undefined") {
+      if (connected) {
+        localStorage.setItem("gmail_connected", "true");
+      } else {
+        localStorage.removeItem("gmail_connected");
+      }
+    }
+  };
+
   const list = useMemo(
     () =>
       PLUGINS.filter((p) =>
@@ -546,9 +341,8 @@ export default function PluginsPage({
   );
 
   const handleUninstall = (id: string) => {
-    // In a real app, call your backend revoke endpoint here.
     if (id === "gmail") {
-      setIsGmailConnected(false);
+      handleConnectStatusChange(false);
       try { sessionStorage.removeItem(PENDING_KEY); } catch {}
     }
     setActiveMenu(null);
@@ -560,7 +354,7 @@ export default function PluginsPage({
         <GmailDetail
           onSessionExpired={onSessionExpired}
           onBack={() => setSelected(null)}
-          onConnectStatusChange={setIsGmailConnected}
+          onConnectStatusChange={handleConnectStatusChange}
         />
       </div>
     );
@@ -661,7 +455,7 @@ export default function PluginsPage({
                       {p.available && (
                         <div className="absolute right-2 top-1/2 -translate-y-1/2">
                           {isConnected ? (
-                            <div className="relative">
+                            <div className="relative" ref={menuRef}>
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();

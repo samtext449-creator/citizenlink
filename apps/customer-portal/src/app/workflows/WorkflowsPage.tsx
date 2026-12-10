@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useProfileGate } from "../../components/ProfileGate";
 import { MarkdownText, CopyButton } from "../../components/ChatMarkdown";
-import PluginsPage from "../../components/PluginsPage"; // adjust the path if you saved it elsewhere
+import PluginsPage from "../../components/PluginsPage";
 import {
   AlertCircle,
   ArrowDown,
@@ -62,8 +62,6 @@ type WorkflowItem = {
   nextRun: string;
 };
 
-// Static catalogue used by the template cards and the setup screens.
-// This will be served by the Workflow Template Engine once it is connected.
 const TEMPLATES = [
   { id: "nil", name: "Automate Nil Returns", service: "Nil Returns", price: 200, schedule: "Monthly · due by the 20th", obligation: "Nil Returns" },
   { id: "tot", name: "Automate Turnover Tax", service: "Turnover Tax", price: 300, schedule: "Monthly · due by the 20th", obligation: "Turnover Tax" },
@@ -111,8 +109,8 @@ const PAGE_BG = "#F8FAFC";
 const LINE = "#E2E8F0";
 const MUTED = "#64748B";
 const BORDER = "#CBD5E1";
-const ACCENT = "#0E8A63"; // green used for the headline word and send button
-const ACCENT_SOFT = "#A9D3C4"; // prompt box outline
+const ACCENT = "#0E8A63"; 
+const ACCENT_SOFT = "#A9D3C4"; 
 
 const QUICK_PROMPTS = [
   "File my monthly nil returns",
@@ -121,7 +119,7 @@ const QUICK_PROMPTS = [
 ];
 
 // --------------------------------------------------
-// Solora AI backend (same logic as the TaxFlow assistant)
+// Solora AI backend 
 // --------------------------------------------------
 
 const API_BASE_URL = (
@@ -138,14 +136,13 @@ type Msg = {
   text: string;
   actions?: AgentAction[];
   seconds?: number;
-  /** Workflow design sent by Solora (from the Workflow Template Engine) */
   workflow?: WorkflowDesign;
 };
 
 type Thread = {
   id: string;
   title: string;
-  sessionId: string | null;
+  sessionId: string | null; // no longer strictly needed for auth, kept for existing structure
   messages: Msg[];
 };
 
@@ -156,16 +153,6 @@ interface ApiResponse<T = any> {
   message?: string;
   error?: { message?: string; code?: string } | string;
   data?: T;
-}
-
-interface GuestSession {
-  sessionId: string;
-  expiresIn: number;
-}
-
-interface ChatResult {
-  reply: AgentReply;
-  newSessionId?: string;
 }
 
 async function readApiResponse<T>(response: Response): Promise<ApiResponse<T>> {
@@ -181,32 +168,19 @@ function getErrorMessage(result: ApiResponse): string {
   return result.error?.message || result.message || "Solora could not process your request.";
 }
 
-async function createGuestSession(): Promise<GuestSession> {
-  const response = await fetch(`${API_BASE_URL}/api/guest/session`, {
+// CHANGED: Use the authenticated chat endpoint instead of guest
+async function sendChatMessage(message: string): Promise<AgentReply> {
+  const response = await fetch(`${API_BASE_URL}/api/chat`, {
     method: "POST",
+    credentials: "same-origin", // Sends xeco_session cookie
     headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ clientId: "solora-web", userAgent: "browser" }),
-  });
-  const result = await readApiResponse<GuestSession>(response);
-  if (!response.ok || !result.success || !result.data?.sessionId) {
-    throw new Error(getErrorMessage(result));
-  }
-  return result.data;
-}
-
-async function sendChatMessage(message: string, sessionId: string): Promise<AgentReply> {
-  const response = await fetch(`${API_BASE_URL}/api/guest/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ sessionId, message }),
+    body: JSON.stringify({ message }),
   });
 
   const result = await readApiResponse<{
-    sessionId?: string;
     message?: string;
     agent?: string;
     model?: string;
-    provider?: string;
     actions?: AgentAction[];
     workflow?: unknown;
   }>(response);
@@ -228,18 +202,8 @@ async function sendChatMessage(message: string, sessionId: string): Promise<Agen
   };
 }
 
-// Retries once with a fresh session if the old one expired (404)
-async function askAgent(message: string, sessionId: string): Promise<ChatResult> {
-  try {
-    return { reply: await sendChatMessage(message, sessionId) };
-  } catch (error) {
-    const status = (error as Error & { status?: number }).status;
-    if (status !== 404) throw error;
-    console.warn("[Solora] Guest session expired. Creating a replacement session.");
-    const newSession = await createGuestSession();
-    const reply = await sendChatMessage(message, newSession.sessionId);
-    return { reply, newSessionId: newSession.sessionId };
-  }
+async function askAgent(message: string): Promise<{ reply: AgentReply }> {
+  return { reply: await sendChatMessage(message) };
 }
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -250,7 +214,7 @@ function threadTitle(text: string) {
 }
 
 // --------------------------------------------------
-// Typing headline (plays on page load / refresh / returning home)
+// Typing headline
 // --------------------------------------------------
 
 function TypingHeadline({ name }: { name: string }) {
@@ -278,7 +242,6 @@ function TypingHeadline({ name }: { name: string }) {
 
   return (
     <span className="relative block">
-      {/* invisible full text reserves the space so the layout doesn't jump while typing */}
       <span className="invisible block" aria-hidden>{full}</span>
       <span className="absolute inset-0 block">
         {typed.slice(0, start)}
@@ -294,7 +257,7 @@ function TypingHeadline({ name }: { name: string }) {
 }
 
 // --------------------------------------------------
-// Prompt box (used on Home and inside a chat)
+// Prompt box
 // --------------------------------------------------
 
 function PromptBox({
@@ -349,9 +312,7 @@ function PromptBox({
 }
 
 // --------------------------------------------------
-// Workflow design (Editor and Preview tabs)
-// The design comes from the Workflow Template Engine, through Solora's reply.
-// Nothing here is hard-coded per tax type: the page only draws what it is sent.
+// Workflow design
 // --------------------------------------------------
 
 type DesignNode = {
@@ -376,7 +337,6 @@ type WorkflowDesign = {
   edges: [string, string][];
 };
 
-// Icon names the engine can use in a node
 const DESIGN_ICONS: Record<string, React.ElementType> = {
   schedule: CalendarClock,
   spreadsheet: FileSpreadsheet,
@@ -391,7 +351,6 @@ const DESIGN_ICONS: Record<string, React.ElementType> = {
 };
 const iconFor = (key?: string): React.ElementType => (key && DESIGN_ICONS[key]) || FileText;
 
-// Accept only a well-formed design; anything else is ignored
 function parseDesign(raw: any): WorkflowDesign | undefined {
   if (!raw || typeof raw.templateId !== "string" || typeof raw.name !== "string") return undefined;
   if (!Array.isArray(raw.nodes) || raw.nodes.length === 0 || !Array.isArray(raw.edges)) return undefined;
@@ -404,7 +363,6 @@ function parseDesign(raw: any): WorkflowDesign | undefined {
   return { ...raw, nodes, edges };
 }
 
-// The newest design Solora sent in this conversation
 function latestDesign(msgs: Msg[]): WorkflowDesign | null {
   for (let i = msgs.length - 1; i >= 0; i--) {
     if (msgs[i].role === "assistant" && msgs[i].workflow) return msgs[i].workflow!;
@@ -420,8 +378,6 @@ type Placed = DesignNode & {
   h: number;
 };
 
-// Positions come from the engine when it sends x and y for every node.
-// Otherwise nodes are arranged in columns by how far they are from the start.
 function layoutDesign(design: WorkflowDesign) {
   const S = 64;
   const base = design.nodes.map((n) => {
@@ -446,7 +402,7 @@ function layoutDesign(design: WorkflowDesign) {
     const layer: Record<string, number> = {};
     const depth = (id: string, trail: string[]): number => {
       if (layer[id] !== undefined) return layer[id];
-      if (trail.includes(id)) return 0; // guard against loops
+      if (trail.includes(id)) return 0; 
       const ins = incoming[id];
       layer[id] = ins.length ? Math.max(...ins.map((p) => depth(p, [...trail, id]))) + 1 : 0;
       return layer[id];
@@ -499,7 +455,6 @@ function FlowCanvas({ design }: { design: WorkflowDesign }) {
   const byId = Object.fromEntries(flow.nodes.map((n) => [n.id, n]));
   const selected = sel ? byId[sel] : null;
 
-  // small tool slots under a node, spaced 42px apart and centred on it
   const slotX = (n: Placed, i: number) => n.cx - (((n.tools?.length ?? 1) - 1) * 42) / 2 + i * 42;
 
   return (
@@ -622,7 +577,6 @@ function PreviewPane({ design, onSetup }: { design: WorkflowDesign; onSetup: () 
   if (typeof design.price === "number") facts.push(["Service fee", money(design.price)]);
   if (design.requires) facts.push(["Needs", design.requires]);
 
-  // steps in the order they run, left to right
   const steps = [...layoutDesign(design).nodes].sort((a, b) => a.cx - b.cx || a.cy - b.cy).map((n) => n.label);
 
   return (
@@ -729,28 +683,21 @@ export default function WorkflowsPage({
 }: {
   onGoToPricing?: () => void;
   onLinkPin?: () => void;
-  /** Called when Solora returns an action that points to another TaxFlow page */
   onNavigate?: (page: string) => void;
-  /** Called by "Back to TaxFlow" in the sidebar (falls back to onNavigate("Overview")) */
   onExit?: () => void;
-  /** Returns the existing Solora access token (used by plugins such as Gmail) */
   onSessionExpired?: () => void;
   userName?: string;
 }) {
   const { ensureApproved } = useProfileGate();
-
-  // "SAMUEL" -> "Samuel"
   const displayName = userName.charAt(0).toUpperCase() + userName.slice(1).toLowerCase();
 
-  // --- workspace / layout ---
-  const [sidebarOpen, setSidebarOpen] = useState(true); // true = full sidebar, false = icon rail
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [pane, setPane] = useState<Pane>("editor");
   const [mobileChat, setMobileChat] = useState(true);
   const [view, setView] = useState<"home" | "chat" | "plugins">("home");
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
 
-  // --- chat ---
   const [threads, setThreads] = useState<Thread[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [pendingIds, setPendingIds] = useState<string[]>([]);
@@ -765,9 +712,8 @@ export default function WorkflowsPage({
   const chatPromptRef = useRef<HTMLTextAreaElement>(null);
   threadsRef.current = threads;
 
-  // scroll behaviour of the chat list
   const scrollRef = useRef<HTMLDivElement>(null);
-  const stickRef = useRef(true); // true while the user is at (or near) the bottom
+  const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
 
   function onChatScroll() {
@@ -778,7 +724,6 @@ export default function WorkflowsPage({
     setShowJump(far);
   }
 
-  // --- workflows (unchanged section) ---
   const [workflows, setWorkflows] = useState<WorkflowItem[]>(initialWorkflows);
   const [tab, setTab] = useState<Tab>("all");
   const [notice, setNotice] = useState<string | null>(null);
@@ -791,12 +736,10 @@ export default function WorkflowsPage({
 
   const active = threads.find((t) => t.id === activeId) ?? null;
   const pending = active ? pendingIds.includes(active.id) : false;
-  // The design is whatever Solora last sent. No design means a normal full-width chat.
   const design = active ? latestDesign(active.messages) : null;
   const split = !!design;
   const activeSince = active ? pendingSince[active.id] : undefined;
 
-  // Restore saved chats after refresh; start with the sidebar closed on small screens
   useEffect(() => {
     if (window.innerWidth < 768) setSidebarOpen(false);
     try {
@@ -818,7 +761,6 @@ export default function WorkflowsPage({
     return () => clearTimeout(timer);
   }, []);
 
-  // Follow new messages only while the user is at the bottom
   useEffect(() => {
     if (view === "chat" && stickRef.current) {
       endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -843,7 +785,6 @@ export default function WorkflowsPage({
     railRef.current?.scrollBy({ left: dir * 640, behavior: "smooth" });
   }
 
-  // ---- Chat actions ----
   function patchThread(id: string, fn: (t: Thread) => Thread) {
     setThreads((ts) => ts.map((t) => (t.id === id ? fn(t) : t)));
   }
@@ -864,19 +805,9 @@ export default function WorkflowsPage({
     }));
 
     try {
-      let sessionId = threadsRef.current.find((t) => t.id === threadId)?.sessionId ?? null;
-      if (!sessionId) {
-        sessionId = (await createGuestSession()).sessionId;
-        const sid = sessionId;
-        patchThread(threadId, (t) => ({ ...t, sessionId: sid }));
-      }
-
-      const result = await askAgent(trimmed, sessionId);
-      if (result.newSessionId) {
-        const sid = result.newSessionId;
-        patchThread(threadId, (t) => ({ ...t, sessionId: sid }));
-      }
-
+      // No longer using createGuestSession, calling agent directly with cookie auth
+      const result = await askAgent(trimmed);
+      
       patchThread(threadId, (t) => ({
         ...t,
         messages: [
@@ -904,7 +835,6 @@ export default function WorkflowsPage({
     }
   }
 
-  // Start a brand-new conversation from the home prompt
   function startChat(text: string) {
     const t = text.trim();
     if (!t) return;
@@ -979,9 +909,7 @@ export default function WorkflowsPage({
     if (window.innerWidth < 768) setSidebarOpen(false);
   }
 
-  // ---- Workflow setup actions ----
   function startSetup(templateId: string, wf?: WorkflowItem) {
-    // Profile must be complete and approved before creating or activating a workflow
     if (!ensureApproved()) return;
     if (!TEMPLATES.some((t) => t.id === templateId)) {
       setNotice("This workflow can't be set up from here yet.");
@@ -1039,12 +967,10 @@ export default function WorkflowsPage({
         />
       )}
 
-      {/* ---------------- Mobile backdrop ---------------- */}
       {sidebarOpen && (
         <div className="fixed inset-0 z-10 bg-black/30 md:hidden" onClick={() => setSidebarOpen(false)} />
       )}
 
-      {/* ---------------- Sidebar: full, or collapsed to an icon rail ---------------- */}
       {sidebarOpen ? (
         <aside
           className="fixed inset-y-0 left-0 z-20 flex w-[260px] shrink-0 flex-col bg-white md:static"
@@ -1187,7 +1113,6 @@ export default function WorkflowsPage({
         </aside>
       )}
 
-      {/* ---------------- Main ---------------- */}
       <main className="relative flex min-w-0 flex-1 flex-col">
         {notice && (
           <div className="mx-auto mt-3 flex w-full max-w-[700px] shrink-0 items-center justify-between gap-3 rounded-md px-4 py-3 text-sm" style={{ backgroundColor: "#EEF3EF", border: "1px solid #D5E2D8", color: "#1E4D36" }}>
@@ -1196,14 +1121,12 @@ export default function WorkflowsPage({
           </div>
         )}
 
-        {/* ======== PLUGINS VIEW ======== */}
         {view === "plugins" && (
           <PluginsPage
             onSessionExpired={onSessionExpired}
           />
         )}
 
-        {/* ======== CHAT + PREVIEW/EDITOR (split screen) ======== */}
         {view === "chat" && active && (
           <div className="flex min-h-0 flex-1 flex-col">
             <header className="flex items-center justify-between gap-3 bg-white px-4 py-2.5" style={{ borderBottom: `1px solid ${LINE}` }}>
@@ -1253,7 +1176,6 @@ export default function WorkflowsPage({
             </header>
 
             <div className="flex min-h-0 flex-1">
-              {/* Chat column */}
               <section
                 className={`${split ? `${mobileChat ? "flex" : "hidden"} lg:flex lg:w-[400px] lg:shrink-0` : "flex"} min-h-0 w-full flex-col bg-white`}
                 style={split ? { borderRight: `1px solid ${LINE}` } : undefined}
@@ -1330,7 +1252,6 @@ export default function WorkflowsPage({
                 </div>
               </section>
 
-              {/* Preview / Editor column */}
               <section className={`${split ? `${mobileChat ? "hidden" : "flex"} lg:flex` : "hidden"} min-h-0 min-w-0 flex-1 flex-col`}>
                 {!design ? null : pane === "editor" ? (
                   <FlowCanvas design={design} />
@@ -1342,11 +1263,9 @@ export default function WorkflowsPage({
           </div>
         )}
 
-        {/* ======== HOME VIEW ======== */}
         {view === "home" && (
           <div className="flex-1 overflow-y-auto">
             <div className="mx-auto max-w-[1000px] space-y-14 px-6 pb-16">
-              {/* Hero */}
               <section className="px-1 pt-24">
                 <div className="mx-auto max-w-[700px]">
                   <h1
@@ -1383,7 +1302,6 @@ export default function WorkflowsPage({
                 </div>
               </section>
 
-              {/* ---------------- Made for your obligations (carousel) — unchanged ---------------- */}
               <section className="px-1">
                 <h2 className="text-[17px] font-semibold" style={{ color: INK }}>Made for your tax obligations</h2>
 
@@ -1503,7 +1421,6 @@ export default function WorkflowsPage({
                 </div>
               </section>
 
-              {/* ---------------- Your workflows — unchanged ---------------- */}
               <section ref={workflowsRef} className="px-1">
                 <h2 className="text-[17px] font-semibold" style={{ color: INK }}>Your workflows</h2>
 
@@ -1570,10 +1487,6 @@ export default function WorkflowsPage({
   );
 }
 
-// --------------------------------------------------
-// Setup Page Component (Full Screen Overlay) - unchanged
-// --------------------------------------------------
-
 function WorkflowSetup({
   templateId,
   editingWorkflow,
@@ -1596,7 +1509,6 @@ function WorkflowSetup({
     { num: 3, label: "Subscription & Activation" },
   ];
 
-  // --- STEP 2 STATE (KRA) ---
   const [accountType, setAccountType] = useState<"individual" | "business">("individual");
   const [pinInput, setPinInput] = useState("");
   const [isVerifying, setIsVerifying] = useState(false);
@@ -1604,11 +1516,9 @@ function WorkflowSetup({
   const [verifiedData, setVerifiedData] = useState<any>(null);
   const [pinError, setPinError] = useState<string | null>(null);
 
-  // --- STEP 3 STATE (PAYMENT) ---
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
 
-  // Derived
   const newPinUpper = pinInput.trim().toUpperCase();
   const usedPins = existingWorkflows.filter((w) => w.id !== editingWorkflow?.id && w.pin).map((w) => w.pin as string);
   const pinTaken = usedPins.includes(newPinUpper);
@@ -1655,7 +1565,6 @@ function WorkflowSetup({
 
   return (
     <div className="fixed inset-0 z-[100] flex bg-white">
-      {/* LEFT SIDEBAR - Progress Nav */}
       <div className="hidden w-64 flex-col border-r border-slate-200 bg-[#F8FAFC] md:flex">
         <div className="p-6 border-b border-slate-200">
           <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Form Navigation</p>
@@ -1679,7 +1588,6 @@ function WorkflowSetup({
         </div>
       </div>
 
-      {/* RIGHT MAIN CONTENT */}
       <div className="flex flex-1 flex-col overflow-y-auto">
         <div className="flex items-center justify-between border-b border-slate-200 px-8 py-4 bg-white sticky top-0 z-10">
           <h1 className="text-lg font-semibold text-slate-800">{tpl.name}</h1>
@@ -1692,7 +1600,6 @@ function WorkflowSetup({
         </div>
 
         <div className="mx-auto w-full max-w-3xl px-8 py-10 pb-32">
-          {/* STEP 1 */}
           {currentStep === 1 && (
             <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
               <div>
@@ -1755,7 +1662,6 @@ function WorkflowSetup({
             </div>
           )}
 
-          {/* STEP 2 */}
           {currentStep === 2 && (
             <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
               {hasVerified && !verifiedData.matches && (
@@ -1845,7 +1751,6 @@ function WorkflowSetup({
             </div>
           )}
 
-          {/* STEP 3 */}
           {currentStep === 3 && (
             <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
               <div>
@@ -1918,7 +1823,6 @@ function WorkflowSetup({
           )}
         </div>
 
-        {/* Footer Action Bar */}
         <div className="sticky bottom-0 border-t border-slate-200 bg-white px-8 py-4 flex items-center justify-between mt-auto">
           <div>
             {currentStep > 1 ? (
