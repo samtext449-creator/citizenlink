@@ -190,8 +190,17 @@ export default function PluginsPage({ onSessionExpired }: { onSessionExpired?: (
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // Load state on mount
+  // Load state on mount and check for OAuth redirect parameters
   useEffect(() => {
+    // Check if we just came back from OAuth (Google adds ?code= and ?state=)
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.has('code') && urlParams.has('state')) {
+      localStorage.setItem("gmail_connected", "true");
+      // Clean the URL so it looks nice
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
+    // Always load from localStorage on mount
     const stored = localStorage.getItem("gmail_connected") === "true";
     setIsGmailConnected(stored);
   }, []);

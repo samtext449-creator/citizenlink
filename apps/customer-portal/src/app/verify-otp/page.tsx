@@ -32,13 +32,10 @@ export default function VerifyOtpPage() {
     setIsLoading(true)
 
     try {
-      // ✅ Call your own Next.js API proxy, not the Render backend directly
       const res = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          code: otp // Your backend expects "code"
-        }),
+        body: JSON.stringify({ code: otp }),
       })
 
       const text = await res.text()
@@ -55,8 +52,21 @@ export default function VerifyOtpPage() {
         return
       }
 
-      // Success! The Next.js proxy successfully received the httpOnly xeco_session cookie
-      // from the backend and saved it to the browser.
+      // ✅ SUCCESS! Save the user's merchant ID to localStorage for Solora AI
+      try {
+        const meRes = await fetch('/api/auth/me', { 
+          headers: { 'Accept': 'application/json' },
+          credentials: 'same-origin' 
+        });
+        const meData = await meRes.json();
+        
+        if (meData?.data?.merchant_id) {
+          localStorage.setItem("taxflow_user_id", String(meData.data.merchant_id));
+        }
+      } catch (e) {
+        console.warn("Could not save user ID", e);
+      }
+
       sessionStorage.removeItem('pendingEmail')
       sessionStorage.removeItem('rememberMe')
       
@@ -99,7 +109,7 @@ export default function VerifyOtpPage() {
             <input
               type="text"
               value={otp}
-              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))} // Only numbers
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
               placeholder="Enter 6-digit code"
               maxLength={6}
               className="w-full text-center tracking-[0.5em] text-2xl border border-slate-300 rounded-lg px-4 py-3 text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"

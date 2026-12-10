@@ -19,7 +19,6 @@ export default function LoginPage() {
     setIsLoading(true)
 
     try {
-      // ✅ Call your own Next.js API proxy, not the Render backend directly
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -30,7 +29,6 @@ export default function LoginPage() {
         }),
       })
 
-      // Safely parse JSON or HTML error page
       const text = await res.text()
       let data: any = {}
       try {
@@ -47,16 +45,27 @@ export default function LoginPage() {
 
       // ── Handle OTP Requirement ──
       if (data.requiresOTP) {
-        // Save the email so the OTP page knows who is verifying
         sessionStorage.setItem('pendingEmail', email.trim().toLowerCase())
-        
-        // Redirect to the OTP page
         router.push('/verify-otp')
-        return // Stop execution here
+        return 
       }
 
       // ── Normal Flow (If your backend ever skips OTP) ──
-      // The Next.js proxy has already saved the httpOnly cookies to the browser.
+      // ✅ Permanently save the user's merchant ID to localStorage for Solora AI
+      try {
+        const meRes = await fetch('/api/auth/me', { 
+          headers: { 'Accept': 'application/json' },
+          credentials: 'same-origin' 
+        });
+        const meData = await meRes.json();
+        
+        if (meData?.data?.merchant_id) {
+          localStorage.setItem("taxflow_user_id", String(meData.data.merchant_id));
+        }
+      } catch (e) {
+        console.warn("Could not save user ID", e);
+      }
+
       router.push('/dashboard')
       router.refresh()
 
@@ -71,8 +80,6 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#fafafa] font-sans">
       <div className="w-full max-w-[460px] bg-white p-8 sm:p-10 border border-slate-200 shadow-sm rounded-xl">
-
-        {/* Logo */}
         <div className="flex flex-col items-center mb-10">
           <div className="w-16 h-16 bg-[#0a2540] rounded-2xl flex items-center justify-center mb-4 shadow-md">
             <svg className="w-8 h-8 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -85,7 +92,6 @@ export default function LoginPage() {
           </h1>
         </div>
 
-        {/* Error */}
         {error && (
           <div className="mb-4 rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-700">
             {error}
@@ -93,7 +99,6 @@ export default function LoginPage() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Email */}
           <div>
             <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">
               Email address or ID number <span className="text-red-500">*</span>
@@ -108,7 +113,6 @@ export default function LoginPage() {
             />
           </div>
 
-          {/* Password */}
           <div>
             <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">
               Password <span className="text-red-500">*</span>
@@ -123,7 +127,6 @@ export default function LoginPage() {
             />
           </div>
 
-          {/* Remember + Forgot */}
           <div className="flex items-center justify-between pt-1">
             <label className="flex items-center gap-2 cursor-pointer">
               <input
@@ -139,7 +142,6 @@ export default function LoginPage() {
             </Link>
           </div>
 
-          {/* Submit */}
           <button
             type="submit"
             disabled={isLoading}
@@ -163,7 +165,6 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {/* Divider */}
         <div className="relative flex items-center justify-center my-6">
           <div className="flex-grow border-t border-slate-200"></div>
           <span className="flex-shrink-0 mx-4 text-[13px] font-semibold text-slate-400">
@@ -172,7 +173,6 @@ export default function LoginPage() {
           <div className="flex-grow border-t border-slate-200"></div>
         </div>
 
-        {/* Google */}
         <button
           type="button"
           onClick={() => alert('Google login clicked')}
@@ -187,7 +187,6 @@ export default function LoginPage() {
           Log in with Google
         </button>
 
-        {/* Footer */}
         <div className="mt-8 text-center">
           <p className="text-[13px] text-slate-600 font-medium">
             Need an account?{' '}
