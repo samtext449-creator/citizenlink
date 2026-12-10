@@ -142,7 +142,7 @@ type Msg = {
 type Thread = {
   id: string;
   title: string;
-  sessionId: string | null; // no longer strictly needed for auth, kept for existing structure
+  sessionId: string | null; 
   messages: Msg[];
 };
 
@@ -153,6 +153,11 @@ interface ApiResponse<T = any> {
   message?: string;
   error?: { message?: string; code?: string } | string;
   data?: T;
+}
+
+interface GuestSession {
+  sessionId: string;
+  expiresIn: number;
 }
 
 async function readApiResponse<T>(response: Response): Promise<ApiResponse<T>> {
@@ -168,19 +173,43 @@ function getErrorMessage(result: ApiResponse): string {
   return result.error?.message || result.message || "Solora could not process your request.";
 }
 
-// CHANGED: Use the authenticated chat endpoint instead of guest
-async function sendChatMessage(message: string): Promise<AgentReply> {
-  const response = await fetch(`${API_BASE_URL}/api/chat`, {
+async function createGuestSession(): Promise<GuestSession> {
+  const response = await fetch(`${API_BASE_URL}/api/guest/session`, {
     method: "POST",
-    credentials: "same-origin", // Sends xeco_session cookie
     headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ clientId: "solora-web", userAgent: "browser" }),
+  });
+  const result = await readApiResponse<GuestSession>(response);
+  if (!response.ok || !result.success || !result.data?.sessionId) {
+    throw new Error(getErrorMessage(result));
+  }
+  return result.data;
+}
+
+// CHANGED: Using /api/guest/chat but passing the taxflowUserId
+async function sendChatMessage(message: string, sessionId: string): Promise<AgentReply> {
+  let taxflowUserId: number | undefined;
+  try {
+    const storedId = localStorage.getItem("taxflow_user_id");
+    if (storedId) taxflowUserId = parseInt(storedId, 10);
+  } catch {}
+
+  const response = await fetch(`${API_BASE_URL}/api/guest/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ 
+      sessionId, 
+      message,
+      taxflowUserId 
+    }),
   });
 
   const result = await readApiResponse<{
+    sessionId?: string;
     message?: string;
     agent?: string;
     model?: string;
+    provider?: string;
     actions?: AgentAction[];
     workflow?: unknown;
   }>(response);
@@ -202,8 +231,17 @@ async function sendChatMessage(message: string): Promise<AgentReply> {
   };
 }
 
-async function askAgent(message: string): Promise<{ reply: AgentReply }> {
-  return { reply: await sendChatMessage(message) };
+async function askAgent(message: string, sessionId: string): Promise<{ reply: AgentReply; newSessionId?: string }> {
+  try {
+    return { reply: await sendChatMessage(message, sessionId) };
+  } catch (error) {
+    const status = (error as Error & { status?: number }).status;
+    if (status !== 404) throw error;
+    console.warn("[Solora] Guest session expired. Creating a replacement session.");
+    const newSession = await createGuestSession();
+    const reply = await sendChatMessage(message, newSession.sessionId);
+    return { reply, newSessionId: newSession.sessionId };
+  }
 }
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -805,9 +843,19 @@ export default function WorkflowsPage({
     }));
 
     try {
-      // No longer using createGuestSession, calling agent directly with cookie auth
-      const result = await askAgent(trimmed);
-      
+      let sessionId = threadsRef.current.find((t) => t.id === threadId)?.sessionId ?? null;
+      if (!sessionId) {
+        sessionId = (await createGuestSession()).sessionId;
+        const sid = sessionId;
+        patchThread(threadId, (t) => ({ ...t, sessionId: sid }));
+      }
+
+      const result = await askAgent(trimmed, sessionId);
+      if (result.newSessionId) {
+        const sid = result.newSessionId;
+        patchThread(threadId, (t) => ({ ...t, sessionId: sid }));
+      }
+
       patchThread(threadId, (t) => ({
         ...t,
         messages: [
