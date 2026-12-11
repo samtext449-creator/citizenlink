@@ -3,7 +3,7 @@
 import { Suspense, useState, useMemo, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Activity, AlertCircle, ArrowRight, BadgeCheck, Bell, CheckCircle2, ChevronDown, CircleHelp, Clock3, CreditCard, FileCheck2, FileText, FolderOpen, House, LayoutGrid, Link2, LogOut, PanelLeft, Plus, Settings, ShieldCheck, UserRound, Workflow, X, Filter, Search, TrendingUp,
+  Activity, AlertCircle, ArrowRight, BadgeCheck, Bell, CheckCircle2, ChevronDown, CircleHelp, Clock3, Coins, CreditCard, FileCheck2, FileText, FolderOpen, House, LayoutGrid, Link2, LogOut, PanelLeft, Plus, Settings, ShieldCheck, UserRound, Workflow, X, Filter, Search, TrendingUp,
 } from "lucide-react";
 import MySubscriptionPage from "./MySubscription";
 import MyTaxProfilePage from "./MyTaxProfile";
@@ -638,12 +638,13 @@ function DashboardHome({
   onNavigate: (page: string) => void;
   user: any;
 }) {
-  // Live numbers for the three cards
+  // Live numbers for the four cards
   const [statsLoaded, setStatsLoaded] = useState(false);
   const [statsData, setStatsData] = useState({
     activeAutomations: 0,
     linkedAccounts: 0,
     submissions: 0,
+    serviceTokens: 0,
   });
 
   useEffect(() => {
@@ -652,7 +653,10 @@ function DashboardHome({
         const res = await fetch("/api/taxflow/stats", { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
-          if (data.success && data.stats) setStatsData(data.stats);
+          // Merge so a missing field (e.g. serviceTokens) keeps its default of 0
+          if (data.success && data.stats) {
+            setStatsData((prev) => ({ ...prev, ...data.stats }));
+          }
         }
       } catch (err) {
         console.error("Failed to load stats:", err);
@@ -663,7 +667,7 @@ function DashboardHome({
     fetchStats();
   }, []);
 
-  const pad = (n: number) => String(n).padStart(2, "0");
+  const pad = (n: number) => String(n ?? 0).padStart(2, "0");
 
   const statCards = [
     {
@@ -689,6 +693,14 @@ function DashboardHome({
       icon: FileCheck2,
       color: "bg-violet-50 text-violet-700",
       trend: "0% this month",
+    },
+    {
+      title: "Service Tokens",
+      value: pad(statsData.serviceTokens),
+      description: "Deducted when you retrieve KRA data",
+      icon: Coins,
+      color: "bg-amber-50 text-amber-700",
+      trend: "",
     },
   ];
 
@@ -775,15 +787,18 @@ function DashboardHome({
         </p>
       </section>
 
-      <section data-tour="stats" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <section data-tour="stats" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {statCards.map((stat) => {
           const Icon = stat.icon;
           const isLinkedAccounts = stat.title === "KRA Linked Accounts";
+          const isTokens = stat.title === "Service Tokens";
 
           return (
             <div
               key={stat.title}
-              data-tour={isLinkedAccounts ? "stat-linked" : undefined}
+              data-tour={
+                isLinkedAccounts ? "stat-linked" : isTokens ? "stat-tokens" : undefined
+              }
               className="relative rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
             >
               <div className="flex items-center justify-between">
@@ -793,6 +808,13 @@ function DashboardHome({
 
                 {!statsLoaded ? (
                   <span className="h-5 w-24 animate-pulse rounded bg-slate-100" />
+                ) : isTokens ? (
+                  <button
+                    onClick={() => onNavigate("My Subscription")}
+                    className="flex items-center gap-1 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-slate-100"
+                  >
+                    <Plus size={12} /> Top up token
+                  </button>
                 ) : isLinkedAccounts ? (
                   linkedAccounts.length > 0 ? (
                     <div className="relative">
@@ -1070,8 +1092,8 @@ function DashboardSkeleton() {
         <div className="h-4 w-96 bg-slate-200 rounded"></div>
       </section>
 
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {[1, 2, 3].map((i) => (
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[1, 2, 3, 4].map((i) => (
           <div
             key={i}
             className="rounded-2xl border border-slate-200 bg-white p-5 h-40 flex flex-col justify-between"
