@@ -18,7 +18,9 @@ import {
   Pause,
   Send,
   XCircle,
-  MessageCircle, // <-- ADDED
+  MessageCircle,
+  Copy, // <-- ADDED
+  Check, // <-- ADDED
 } from 'lucide-react';
 import AdminSidebar from '@/components/AdminSidebar';
 import {
@@ -103,7 +105,10 @@ export default function ReprintsPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Server-side counts (from /counts endpoint)
+  // ✅ State to track which field was just copied
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  // Server-side counts
   const [counts, setCounts] = useState({
     pending: 0,
     sent: 0,
@@ -111,6 +116,13 @@ export default function ReprintsPage() {
     failed: 0,
     total: 0,
   });
+
+  // ✅ The copy function
+  const handleCopy = (text: string, fieldId: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedField(fieldId);
+    setTimeout(() => setCopiedField(null), 2000);
+  };
 
   // ─── Fetch list ───────────────────────────────────────────────
   const fetchItems = useCallback(async () => {
@@ -140,17 +152,15 @@ export default function ReprintsPage() {
       const c = await adminReprintApi.getCounts();
       setCounts(c);
     } catch {
-      // silent — counts are non-critical
+      // silent
     }
   }, []);
 
-  // Initial + whenever filters change
   useEffect(() => {
     fetchItems();
     fetchCounts();
   }, [fetchItems, fetchCounts]);
 
-  // Auto refresh — every 2s
   useEffect(() => {
     if (!autoRefresh) return;
     const id = setInterval(() => {
@@ -179,7 +189,6 @@ export default function ReprintsPage() {
       });
       setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
       fetchCounts();
-      // ⚡ Instantly re-poll the sidebar so the alarm stops
       window.dispatchEvent(new CustomEvent('taxflow:refresh-counts'));
     } catch (err) {
       if (err instanceof AdminApiError) {
@@ -359,6 +368,10 @@ export default function ReprintsPage() {
               const isAwaiting = item.payment_status === 'stk_sent';
               const canFulfill = isPaid && item.fulfillment_status === 'pending';
 
+              // Unique IDs for copy state
+              const pinCopyId = `pin-${item.id}`;
+              const waCopyId = `wa-${item.id}`;
+
               return (
                 <div
                   key={item.id}
@@ -407,12 +420,26 @@ export default function ReprintsPage() {
                             {item.taxpayer_name}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2 text-xs">
+                        
+                        {/* KRA PIN WITH COPY BUTTON */}
+                        <div className="flex items-center gap-2 text-xs group">
                           <Hash className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
                           <span className="font-mono text-gray-600">
                             {item.taxpayer_id}
                           </span>
+                          <button
+                            onClick={() => handleCopy(item.taxpayer_id, pinCopyId)}
+                            className="opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:bg-gray-100 rounded text-gray-500"
+                            title="Copy KRA PIN"
+                          >
+                            {copiedField === pinCopyId ? (
+                              <Check className="h-3.5 w-3.5 text-green-600" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                          </button>
                         </div>
+
                         <div className="flex items-center gap-2 text-xs">
                           <Mail className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
                           <span className="text-gray-600 truncate">{item.email}</span>
@@ -427,14 +454,26 @@ export default function ReprintsPage() {
                           <span className="text-[9px] text-gray-400 bg-gray-100 px-1 rounded" title="M-Pesa Payment Number">M-Pesa</span>
                         </div>
 
-                        {/* NEW: WhatsApp Delivery Number */}
+                        {/* WhatsApp Delivery Number WITH COPY BUTTON */}
                         {item.whatsapp && (
-                          <div className="flex items-center gap-2 text-xs">
+                          <div className="flex items-center gap-2 text-xs group">
                             <MessageCircle className="h-3.5 w-3.5 text-green-500 flex-shrink-0" />
                             <span className="font-mono text-gray-600">
                               {item.whatsapp}
                             </span>
                             <span className="text-[9px] text-green-700 bg-green-50 px-1 rounded border border-green-200" title="WhatsApp Delivery Number">WhatsApp</span>
+                            
+                            <button
+                              onClick={() => handleCopy(item.whatsapp!, waCopyId)}
+                              className="opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:bg-gray-100 rounded text-gray-500 ml-1"
+                              title="Copy WhatsApp Number"
+                            >
+                              {copiedField === waCopyId ? (
+                                <Check className="h-3.5 w-3.5 text-green-600" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                            </button>
                           </div>
                         )}
                       </div>
