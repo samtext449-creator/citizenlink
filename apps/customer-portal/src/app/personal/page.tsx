@@ -6,14 +6,11 @@ import { Turnstile } from '@marsidev/react-turnstile'
 import {
   ArrowRight,
   ChevronRight,
-  CreditCard,
   FileText,
   X,
   CheckCircle,
-  Clock,
   Download,
   Search,
-  Timer,
   Menu,
   AlertCircle,
   Clock as ClockIcon,
@@ -48,6 +45,11 @@ const TAXPAYER_TYPES = [
   { label: 'Company', code: 'COMP' },
 ]
 
+// Support WhatsApp number (digits only, international format, no + or spaces)
+const SUPPORT_WHATSAPP = '254184790476'
+const SUPPORT_MESSAGE = 'Hello Taxflow Support, I need help with...'
+const SUPPORT_URL = `https://wa.me/${SUPPORT_WHATSAPP}?text=${encodeURIComponent(SUPPORT_MESSAGE)}`
+
 const REPRINT_FEE = 25
 const REPRINT_WINDOW = { startHour: 8, startMin: 0, endHour: 18, endMin: 30 }
 
@@ -57,6 +59,15 @@ function isReprintWindowOpen(): boolean {
   const startMinutes = REPRINT_WINDOW.startHour * 60 + REPRINT_WINDOW.startMin
   const endMinutes = REPRINT_WINDOW.endHour * 60 + REPRINT_WINDOW.endMin
   return minutesNow >= startMinutes && minutesNow <= endMinutes
+}
+
+// Normalise a Kenyan phone number to 2547XXXXXXXX / 2541XXXXXXXX format
+function normalizeKenyanPhone(input: string): string {
+  const digits = input.replace(/\D/g, '')
+  if (digits.startsWith('254')) return digits
+  if (digits.startsWith('0')) return '254' + digits.slice(1)
+  if (digits.length === 9) return '254' + digits
+  return digits
 }
 
 interface PinResult {
@@ -160,13 +171,13 @@ export default function Taxflow() {
   const [obligationsTurnstileToken, setObligationsTurnstileToken] = useState<string | null>(null)
   const [certTurnstileToken, setCertTurnstileToken] = useState<string | null>(null)
   const [exemptionTurnstileToken, setExemptionTurnstileToken] = useState<string | null>(null)
-  
+
   const pinTurnstileTokenRef = useRef<string | null>(null)
   const verifyTurnstileTokenRef = useRef<string | null>(null)
   const obligationsTurnstileTokenRef = useRef<string | null>(null)
   const certTurnstileTokenRef = useRef<string | null>(null)
   const exemptionTurnstileTokenRef = useRef<string | null>(null)
-  
+
   const pinTurnstileRef = useRef<any>(null)
   const verifyTurnstileRef = useRef<any>(null)
   const obligationsTurnstileRef = useRef<any>(null)
@@ -176,22 +187,19 @@ export default function Taxflow() {
   // -- Lookup mode: 'id' = fetch PIN (free), 'pin' = request cert (KES 25) --
   const [lookupMode, setLookupMode] = useState<'id' | 'pin'>('id')
 
-  // -- Reprint Form --
+  // -- Reprint Form (modal flow) --
   const [showReprintForm, setShowReprintForm] = useState(false)
   const [reprintFullName, setReprintFullName] = useState('')
   const [reprintIdOrPin, setReprintIdOrPin] = useState('')
-  const [reprintEmail, setReprintEmail] = useState('')
+  const [reprintWhatsApp, setReprintWhatsApp] = useState('')
   const [reprintPaymentNo, setReprintPaymentNo] = useState('')
   const [reprintError, setReprintError] = useState('')
 
-  // -- Reprint-only form (KRA PIN mode) --
+  // -- Reprint-only form (KRA PIN mode) -- WhatsApp delivery only
+  const [reprintOnlyWhatsApp, setReprintOnlyWhatsApp] = useState('')
   const [reprintOnlyEmail, setReprintOnlyEmail] = useState('')
   const [reprintOnlyPaymentNo, setReprintOnlyPaymentNo] = useState('')
   const [reprintOnlyError, setReprintOnlyError] = useState('')
-  
-  // -- NEW: Delivery Method State --
-  const [deliveryMethod, setDeliveryMethod] = useState<'email' | 'whatsapp'>('email')
-  const [reprintOnlyWhatsApp, setReprintOnlyWhatsApp] = useState('')
 
   // -- Reprint Flow State Machine --
   const [reprintFlow, setReprintFlow] = useState<ReprintFlowState>('idle')
@@ -372,8 +380,8 @@ export default function Taxflow() {
       const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/fetch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          taxpayerType, 
+        body: JSON.stringify({
+          taxpayerType,
           taxpayerId: pinId.trim(),
           turnstileToken: token
         }),
@@ -425,7 +433,7 @@ export default function Taxflow() {
       const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           kraPin: cleanPin,
           turnstileToken: token
         }),
@@ -487,7 +495,7 @@ export default function Taxflow() {
       const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/obligations`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           kraPin: cleanPin,
           turnstileToken: token
         }),
@@ -526,7 +534,7 @@ export default function Taxflow() {
     e.preventDefault()
     const cleanCertNo = certNumber.trim()
     const cleanPin = certPin.trim().toUpperCase()
-    
+
     if (!cleanCertNo) {
       setCertError(`Please enter a valid ${certType === 'tcc' ? 'Certificate' : 'Invoice'} Number.`)
       return
@@ -551,7 +559,7 @@ export default function Taxflow() {
       const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/tcc/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           type: certType,
           tccNumber: cleanCertNo,
           kraPIN: cleanPin,
@@ -592,7 +600,7 @@ export default function Taxflow() {
   const handleExemptionSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     const cleanPin = exemptionPin.trim().toUpperCase()
-    
+
     if (!cleanPin || cleanPin.length < 10) {
       setExemptionError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
       return
@@ -613,7 +621,7 @@ export default function Taxflow() {
       const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/itexemption/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           pin: cleanPin,
           turnstileToken: token
         }),
@@ -661,9 +669,13 @@ export default function Taxflow() {
     exemptionTurnstileTokenRef.current = null
   }
 
+  // -- KRA PIN mode: pay KES 25 and receive the certificate on WhatsApp --
   const handlePinModeSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setReprintOnlyError('')
+
+    // Prevent double submits while a payment is in flight
+    if (reprintFlow === 'processing' || reprintFlow === 'pending') return
 
     const cleanPin = pinId.trim().toUpperCase()
     if (!cleanPin || cleanPin.length < 10) {
@@ -671,17 +683,15 @@ export default function Taxflow() {
       return
     }
 
-    if (deliveryMethod === 'email') {
-      if (!reprintOnlyEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reprintOnlyEmail)) {
-        setReprintOnlyError('Please enter a valid email address.')
-        return
-      }
-    } else {
-      const cleanWhatsApp = reprintOnlyWhatsApp.replace(/\D/g, '')
-      if (cleanWhatsApp.length < 9) {
-        setReprintOnlyError('Please enter a valid WhatsApp number.')
-        return
-      }
+    if (!reprintOnlyEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reprintOnlyEmail.trim())) {
+      setReprintOnlyError('Please enter a valid email address.')
+      return
+    }
+
+    const cleanWhatsApp = reprintOnlyWhatsApp.replace(/\D/g, '')
+    if (cleanWhatsApp.length < 9) {
+      setReprintOnlyError('Please enter a valid WhatsApp number.')
+      return
     }
 
     const cleanPhone = reprintOnlyPaymentNo.replace(/\D/g, '')
@@ -690,15 +700,17 @@ export default function Taxflow() {
       return
     }
 
+    const whatsappNumber = normalizeKenyanPhone(reprintOnlyWhatsApp)
+
     setReprintFlow('processing')
 
     try {
       const payload = {
         fullName: 'KRA PIN Customer',
         idOrPin: cleanPin,
-        email: deliveryMethod === 'email' ? reprintOnlyEmail.trim() : null,
-        whatsapp: deliveryMethod === 'whatsapp' ? reprintOnlyWhatsApp.trim() : null,
-        deliveryMethod: deliveryMethod,
+        email: reprintOnlyEmail.trim(),
+        whatsapp: whatsappNumber,
+        deliveryMethod: 'whatsapp',
         paymentPhone: reprintOnlyPaymentNo.trim(),
       }
 
@@ -718,7 +730,7 @@ export default function Taxflow() {
 
       const requestId = data.data.request_id
       setReprintFlow('pending')
-      startReprintPolling(requestId)
+      startReprintPolling(requestId, whatsappNumber)
     } catch (err) {
       console.error('[REPRINT-PIN] init error', err)
       setReprintFlow('error')
@@ -733,6 +745,19 @@ export default function Taxflow() {
     setTimeout(() => setCopied(false), 2000)
   }
 
+  // Jump from the free PIN result to the paid reprint section, autofilling the PIN just found
+  const handleGoToReprint = () => {
+    if (!pinResult) return
+    setPinError('')
+    setReprintOnlyError('')
+    setReprintFlow('idle')
+    setReprintSuccess(null)
+    setReprintPollCount(0)
+    setShowPinResult(false)
+    setPinId(pinResult.kraPin.toUpperCase())
+    setLookupMode('pin')
+  }
+
   const handleOpenReprintForm = () => {
     if (pinResult) {
       const parts = (pinResult.taxpayerName || '').trim().split(/\s+/)
@@ -745,7 +770,7 @@ export default function Taxflow() {
       setReprintFullName(maskedName)
       setReprintIdOrPin(pinResult.taxpayerId || '')
     }
-    setReprintEmail('')
+    setReprintWhatsApp('')
     setReprintPaymentNo('')
     setReprintError('')
     setReprintFlow('idle')
@@ -754,7 +779,8 @@ export default function Taxflow() {
     setShowReprintForm(true)
   }
 
-  const startReprintPolling = (requestId: string) => {
+  // deliveryDestination is passed in explicitly to avoid stale state inside the interval
+  const startReprintPolling = (requestId: string, deliveryDestination: string) => {
     setReprintPollCount(0)
     if (reprintPollRef.current) clearInterval(reprintPollRef.current)
 
@@ -788,8 +814,8 @@ export default function Taxflow() {
           setReprintSuccess({
             amount: data.data.amount || REPRINT_FEE,
             receipt: data.data.mpesa_receipt || null,
-            deliveryDestination: deliveryMethod === 'email' ? reprintOnlyEmail : reprintOnlyWhatsApp,
-            method: deliveryMethod === 'email' ? 'Email' : 'WhatsApp',
+            deliveryDestination,
+            method: 'WhatsApp',
           })
           setReprintFlow('success')
           setShowReprintForm(false)
@@ -804,17 +830,21 @@ export default function Taxflow() {
           setReprintOnlyError(failMsg)
         }
       } catch {
-        // transient network error � keep polling
+        // transient network error - keep polling
       }
     }, POLL_INTERVAL_MS)
   }
 
+  // -- Modal reprint flow (from "Reprint KRA Certificate" button) -- WhatsApp delivery
   const handleReprintSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setReprintError('')
 
-    if (!reprintEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reprintEmail)) {
-      setReprintError('Please enter a valid email address.')
+    if (reprintFlow === 'processing' || reprintFlow === 'pending') return
+
+    const cleanWhatsApp = reprintWhatsApp.replace(/\D/g, '')
+    if (cleanWhatsApp.length < 9) {
+      setReprintError('Please enter a valid WhatsApp number.')
       return
     }
 
@@ -823,6 +853,8 @@ export default function Taxflow() {
       setReprintError('Please enter a valid M-Pesa payment number.')
       return
     }
+
+    const whatsappNumber = normalizeKenyanPhone(reprintWhatsApp)
 
     setReprintFlow('processing')
 
@@ -833,9 +865,10 @@ export default function Taxflow() {
         body: JSON.stringify({
           fullName: reprintFullName.trim(),
           idOrPin: reprintIdOrPin.trim(),
-          email: reprintEmail.trim(),
+          email: null,
+          whatsapp: whatsappNumber,
           paymentPhone: reprintPaymentNo.trim(),
-          deliveryMethod: 'email',
+          deliveryMethod: 'whatsapp',
         }),
       })
 
@@ -850,7 +883,7 @@ export default function Taxflow() {
       const requestId = data.data.request_id
       setReprintFlow('pending')
       setShowReprintForm(false)
-      startReprintPolling(requestId)
+      startReprintPolling(requestId, whatsappNumber)
     } catch (err) {
       console.error('[REPRINT] init error', err)
       setReprintFlow('error')
@@ -866,7 +899,7 @@ export default function Taxflow() {
     setShowReprintForm(false)
     setReprintFullName('')
     setReprintIdOrPin('')
-    setReprintEmail('')
+    setReprintWhatsApp('')
     setReprintPaymentNo('')
     setReprintError('')
     setReprintFlow('idle')
@@ -883,10 +916,9 @@ export default function Taxflow() {
     setPinResult(null)
     setCopied(false)
     setAgreedToTerms(false)
+    setReprintOnlyWhatsApp('')
     setReprintOnlyEmail('')
     setReprintOnlyPaymentNo('')
-    setReprintOnlyWhatsApp('')
-    setDeliveryMethod('email')
     setReprintOnlyError('')
     setReprintFlow('idle')
     setLookupMode('id')
@@ -907,7 +939,7 @@ export default function Taxflow() {
 
   const serviceCards = [
     { title: 'Find My KRA PIN', desc: 'Retrieve your KRA PIN instantly', tag: 'Free', color: 'bg-sky-50 border-sky-200', hover: 'hover:border-sky-400 hover:shadow-sky-100', onClick: () => setShowFindPINForm(true), isActive: true },
-   { title: 'Verify KRA PIN', desc: 'Confirm a KRA PIN is valid', tag: 'NEW', color: 'bg-violet-50 border-violet-200', hover: 'hover:border-violet-400 hover:shadow-violet-100', onClick: () => setShowVerifyForm(true), isActive: true },
+    { title: 'Verify KRA PIN', desc: 'Confirm a KRA PIN is valid', tag: 'NEW', color: 'bg-violet-50 border-violet-200', hover: 'hover:border-violet-400 hover:shadow-violet-100', onClick: () => setShowVerifyForm(true), isActive: true },
     { title: 'Check My Obligations', desc: 'View all your active tax obligations', tag: 'NEW', color: 'bg-emerald-50 border-emerald-200', hover: 'hover:border-emerald-400 hover:shadow-emerald-100', onClick: () => setShowObligationsForm(true), isActive: true },
     { title: 'Verify KRA Certificates and Licenses', desc: 'Verify Fake TCC and eTIMS Invoice', tag: 'NEW', color: 'bg-rose-50 border-rose-200', hover: 'hover:border-rose-400 hover:shadow-rose-100', onClick: () => setShowVerifyCertForm(true), isActive: true },
     { title: 'Tax Exemption Status', desc: 'Check if you are exempted from Income Tax', tag: 'NEW', color: 'bg-amber-50 border-amber-200', hover: 'hover:border-amber-400 hover:shadow-amber-100', onClick: () => setShowExemptionForm(true), isActive: true },
@@ -924,7 +956,7 @@ export default function Taxflow() {
     setShowFindPINForm(false)
     const year = new Date().getFullYear()
     const randomNum = Math.floor(Math.random() * 1000).toString().padStart(3, '0')
-   const trackNo = `TF-${year}-${randomNum}` // Or TAXFLOW-${year}-${randomNum}
+    const trackNo = `TF-${year}-${randomNum}` // Or TAXFLOW-${year}-${randomNum}
     setTrackingNumber(trackNo)
     setSearchInput(trackNo)
     localStorage.setItem('taxflow_last_reference', trackNo)
@@ -1002,13 +1034,16 @@ export default function Taxflow() {
     }, 1500)
   }
 
-  const handleDownload = () => alert('?? Your KRA certificate is downloading...')
+  const handleDownload = () => alert('Your KRA certificate is downloading...')
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60)
     const secs = seconds % 60
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
   }
+
+  // Shared "payment in progress" flag for the KRA PIN (paid) mode
+  const isPaymentBusy = reprintFlow === 'processing' || reprintFlow === 'pending'
 
   return (
     <div className="min-h-screen flex flex-col bg-[#fafafa] font-sans selection:bg-blue-100 selection:text-blue-900">
@@ -1038,7 +1073,7 @@ export default function Taxflow() {
               <button className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors tracking-wide">
                 Resources
               </button>
-              <button 
+              <button
                 onClick={() => setShowPricingModal(true)}
                 className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors tracking-wide"
               >
@@ -1058,8 +1093,8 @@ export default function Taxflow() {
                 <Search className="h-4 w-4" />
               </button>
 
-              <Link 
-                href="/login" 
+              <Link
+                href="/login"
                 className="hidden sm:inline-flex text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors"
               >
                 Log in
@@ -1184,8 +1219,8 @@ export default function Taxflow() {
                         </div>
                         {card.isActive && card.tag && (
                           <span className={`text-[9px] font-bold px-2 py-1 rounded-full whitespace-nowrap uppercase tracking-wide flex-shrink-0 ${
-                            card.tag === 'NEW' 
-                              ? 'text-red-700 bg-red-100' 
+                            card.tag === 'NEW'
+                              ? 'text-red-700 bg-red-100'
                               : 'text-sky-700 bg-sky-100'
                           }`}>
                             {card.tag}
@@ -1219,8 +1254,8 @@ export default function Taxflow() {
                                 </h3>
                                 {card.isActive && card.tag && (
                                   <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap uppercase tracking-wide flex-shrink-0 ${
-                                    card.tag === 'NEW' 
-                                      ? 'text-red-700 bg-red-100 ring-1 ring-red-200/50' 
+                                    card.tag === 'NEW'
+                                      ? 'text-red-700 bg-red-100 ring-1 ring-red-200/50'
                                       : 'text-sky-700 bg-sky-100 ring-1 ring-sky-200/50'
                                   }`}>
                                     {card.tag}
@@ -1258,10 +1293,10 @@ export default function Taxflow() {
               </span>
               <span className="text-slate-500">|</span>
               <span className="text-slate-400">
-                � {new Date().getFullYear()} Taxflow Africa. All rights reserved.
+                &copy; {new Date().getFullYear()} Taxflow Africa. All rights reserved.
               </span>
             </div>
-            
+
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
               <Link href="/terms" className="hover:text-white transition-colors">
                 Terms &amp; Conditions
@@ -1278,11 +1313,23 @@ export default function Taxflow() {
         </div>
       </footer>
 
+      {/* ---------------- FLOATING SUPPORT (WhatsApp) ---------------- */}
+      <a
+        href={SUPPORT_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Chat with support on WhatsApp"
+        className="fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-40 group flex items-center gap-2 bg-[#25D366] hover:bg-[#1ebe5a] text-white rounded-full shadow-lg shadow-emerald-900/20 hover:shadow-xl transition-all duration-300 hover:-translate-y-0.5 pl-4 pr-4 py-3"
+      >
+        <MessageCircle className="h-5 w-5" />
+        <span className="text-sm font-semibold">Support</span>
+      </a>
+
       {/* ---------------- FIXED CORNER ARROW (Spotify Style) ---------------- */}
       {!isSupplierDrawerOpen && (
-        <div 
+        <div
           onClick={() => setIsSupplierDrawerOpen(true)}
-className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl shadow-[-4px_0_10px_rgba(0,0,0,0.1)] items-center justify-center cursor-pointer hover:bg-slate-50 transition-all z-40 hidden lg:flex border border-slate-200 border-r-0"
+          className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl shadow-[-4px_0_10px_rgba(0,0,0,0.1)] items-center justify-center cursor-pointer hover:bg-slate-50 transition-all z-40 hidden lg:flex border border-slate-200 border-r-0"
         >
           <ChevronLeft className="w-5 h-5 text-slate-500" />
         </div>
@@ -1292,7 +1339,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
       {isSupplierDrawerOpen && (
         <div className="fixed inset-0 z-[100] bg-slate-900/40 backdrop-blur-sm flex justify-end" onClick={() => setIsSupplierDrawerOpen(false)}>
           <div className="w-full max-w-sm bg-white h-full shadow-2xl flex flex-col relative" onClick={(e) => e.stopPropagation()}>
-            
+
             <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
               <h2 className="text-lg font-bold text-[#0a2540]">Supplier Compliance</h2>
               <button onClick={() => setIsSupplierDrawerOpen(false)} className="text-slate-500 hover:text-slate-800 p-1 bg-white rounded-full border border-slate-200">
@@ -1336,7 +1383,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
               <MapPin className="h-7 w-7 sm:h-8 sm:w-8 text-blue-600" />
             </div>
             <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Find Nearest Cyber/Print Point</h2>
-            <p className="text-sm sm:text-base text-slate-500 mt-2">Locate cybercaf�s or print shops near your current location</p>
+            <p className="text-sm sm:text-base text-slate-500 mt-2">Locate cybercafés or print shops near your current location</p>
           </div>
 
           {isLocating ? (
@@ -1366,7 +1413,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
               </div>
 
               <div className="space-y-3">
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Nearby Cybercaf�s &amp; Print Points</p>
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Nearby Cybercafés &amp; Print Points</p>
                 {[
                   { name: 'Cyber Hub Kenya', dist: '0.3 km', address: 'Tom Mboya Street' },
                   { name: 'Digital Point Cyber', dist: '0.8 km', address: 'Moi Avenue' },
@@ -1394,7 +1441,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
             </div>
           ) : (
             <div className="text-center py-8">
-              <p className="text-slate-500 mb-4">Click the button below to find cybercaf�s or print points near you.</p>
+              <p className="text-slate-500 mb-4">Click the button below to find cybercafés or print points near you.</p>
               <button onClick={handleFindNearestCyber} className="bg-[#0a2540] text-white px-8 py-4 rounded-xl font-semibold hover:bg-[#112d4e] transition-all text-base sm:text-lg shadow-lg">
                 Locate Me
               </button>
@@ -1538,7 +1585,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
                     Checking Obligations...
                   </>
                 ) : (
-                  <>Check Obligations<span className="text-lg leading-none">?</span></>
+                  <>Check Obligations<span className="text-lg leading-none">&rarr;</span></>
                 )}
               </button>
             </form>
@@ -1665,7 +1712,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
                     Checking Status...
                   </>
                 ) : (
-                  <>Check Exemption Status<span className="text-lg leading-none">?</span></>
+                  <>Check Exemption Status<span className="text-lg leading-none">&rarr;</span></>
                 )}
               </button>
             </form>
@@ -1673,8 +1720,8 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
             <div className="mt-5 space-y-4">
               <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
                 <div className={`px-4 py-3 border-b flex items-center gap-2 ${
-                  (exemptionResult.response_code === '200' && exemptionResult.cert_no) 
-                    ? 'bg-emerald-50 border-emerald-100' 
+                  (exemptionResult.response_code === '200' && exemptionResult.cert_no)
+                    ? 'bg-emerald-50 border-emerald-100'
                     : 'bg-red-50 border-red-100'
                 }`}>
                   {(exemptionResult.response_code === '200' && exemptionResult.cert_no)
@@ -1682,12 +1729,12 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
                     : <AlertCircle className="w-4 h-4 text-red-600" />
                   }
                   <span className={`text-sm font-semibold ${
-                    (exemptionResult.response_code === '200' && exemptionResult.cert_no) 
-                      ? 'text-emerald-800' 
+                    (exemptionResult.response_code === '200' && exemptionResult.cert_no)
+                      ? 'text-emerald-800'
                       : 'text-red-800'
                   }`}>
-                    {(exemptionResult.response_code === '200' && exemptionResult.cert_no) 
-                      ? 'Valid Exemption Certificate Found' 
+                    {(exemptionResult.response_code === '200' && exemptionResult.cert_no)
+                      ? 'Valid Exemption Certificate Found'
                       : (exemptionResult.response_message || 'No Valid Exemption Certificate Found')}
                   </span>
                 </div>
@@ -1760,7 +1807,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
 
           {!certResult ? (
             <form className="space-y-4" onSubmit={handleVerifyCertSubmit}>
-              
+
               <div>
                 <label className="block text-sm font-semibold text-slate-800 mb-1.5">
                   Certificate Category <span className="text-red-500">*</span>
@@ -1846,7 +1893,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
                     Verifying...
                   </>
                 ) : (
-                  <>Verify {certType === 'tcc' ? 'Certificate' : 'Invoice'}<span className="text-lg leading-none">?</span></>
+                  <>Verify {certType === 'tcc' ? 'Certificate' : 'Invoice'}<span className="text-lg leading-none">&rarr;</span></>
                 )}
               </button>
             </form>
@@ -1986,7 +2033,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
                     Verifying PIN...
                   </>
                 ) : (
-                  <>Verify KRA PIN<span className="text-lg leading-none">?</span></>
+                  <>Verify KRA PIN<span className="text-lg leading-none">&rarr;</span></>
                 )}
               </button>
             </form>
@@ -2077,7 +2124,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
                     : 'text-slate-500 hover:text-slate-700'
                 }`}
               >
-                Use ID (free)
+                FETCH KRA WITH ID (free)
               </button>
               <button
                 type="button"
@@ -2088,7 +2135,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
                     : 'text-slate-500 hover:text-slate-700'
                 }`}
               >
-                Use KRA PIN ({REPRINT_FEE} KES)
+                Request and Download KRA Certificate ({REPRINT_FEE} KES)
               </button>
             </div>
           </div>
@@ -2201,7 +2248,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
                           Fetching your KRA PIN...
                         </>
                       ) : (
-                        <>Find My KRA PIN<span className="text-lg leading-none">?</span></>
+                        <>Find My KRA PIN<span className="text-lg leading-none">&rarr;</span></>
                       )}
                     </button>
                   </>
@@ -2319,7 +2366,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
 
                   {reprintFlow === 'idle' && isReprintWindowOpen() && (
                     <button
-                      onClick={handleOpenReprintForm}
+                      onClick={handleGoToReprint}
                       className="w-full bg-white border border-emerald-500 text-emerald-700 font-semibold text-sm py-3 rounded-xl hover:bg-emerald-50 transition-all flex items-center justify-center gap-2 shadow-sm"
                     >
                       <Download className="w-4 h-4" />
@@ -2340,7 +2387,7 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
 
           {lookupMode === 'pin' && (
             <>
-              {reprintOnlyError && (
+              {reprintOnlyError && reprintFlow !== 'error' && (
                 <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
                   <p className="text-sm text-red-700">{reprintOnlyError}</p>
@@ -2358,79 +2405,61 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
                     value={pinId}
                     onChange={(e) => setPinId(e.target.value.toUpperCase())}
                     placeholder="e.g. A0123456789Z"
-                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase"
+                    disabled={isPaymentBusy || reprintFlow === 'success'}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
                   />
                   <p className="mt-1.5 text-[11px] text-slate-500">
-                    Enter the KRA PIN you already have. We'll request the certificate from KRA and send it to you.
+                    Enter the KRA PIN you already have. We'll request the certificate from KRA and send it to you on WhatsApp and email.
                   </p>
                 </div>
 
-                {/* ? NEW: Delivery Method Dropdown */}
+                {/* Email (required by KRA request) */}
                 <div>
                   <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                    Delivery Method <span className="text-red-500">*</span>
+                    Email Address <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
-                    <select
-                      value={deliveryMethod}
-                      onChange={(e) => setDeliveryMethod(e.target.value as 'email' | 'whatsapp')}
-                      className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 appearance-none focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all cursor-pointer"
-                    >
-                      <option value="email">Email Address</option>
-                      <option value="whatsapp">WhatsApp Number</option>
-                    </select>
-                    <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
-                      <ChevronDown className="w-4 h-4" />
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                      <Mail className="h-4 w-4 text-slate-400" />
                     </div>
+                    <input
+                      type="email"
+                      required
+                      value={reprintOnlyEmail}
+                      onChange={(e) => setReprintOnlyEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      disabled={isPaymentBusy || reprintFlow === 'success'}
+                      className="w-full bg-white border border-slate-300 rounded-xl pl-10 pr-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all disabled:bg-slate-50 disabled:cursor-not-allowed"
+                    />
                   </div>
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    A copy of your certificate will also be sent here.
+                  </p>
                 </div>
 
-                {/* ? NEW: Conditional Input Based on Delivery Method */}
-                {deliveryMethod === 'email' ? (
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                      Email Address <span className="text-red-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                        <Mail className="h-4 w-4 text-slate-400" />
-                      </div>
-                      <input
-                        type="email"
-                        required
-                        value={reprintOnlyEmail}
-                        onChange={(e) => setReprintOnlyEmail(e.target.value)}
-                        placeholder="you@example.com"
-                        className="w-full bg-white border border-slate-300 rounded-xl pl-10 pr-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all"
-                      />
+                {/* WhatsApp delivery number */}
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                    WhatsApp Number <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                      <MessageCircle className="h-4 w-4 text-slate-400" />
                     </div>
-                    <p className="mt-1.5 text-[11px] text-slate-500">
-                      Your certificate will be sent here.
-                    </p>
+                    <input
+                      type="tel"
+                      required
+                      value={reprintOnlyWhatsApp}
+                      onChange={(e) => setReprintOnlyWhatsApp(e.target.value)}
+                      placeholder="e.g. 0712345678"
+                      disabled={isPaymentBusy || reprintFlow === 'success'}
+                      className="w-full bg-white border border-slate-300 rounded-xl pl-10 pr-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all disabled:bg-slate-50 disabled:cursor-not-allowed"
+                    />
                   </div>
-                ) : (
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                      WhatsApp Number <span className="text-red-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                        <MessageCircle className="h-4 w-4 text-slate-400" />
-                      </div>
-                      <input
-                        type="tel"
-                        required
-                        value={reprintOnlyWhatsApp}
-                        onChange={(e) => setReprintOnlyWhatsApp(e.target.value)}
-                        placeholder="e.g. 0712345678"
-                        className="w-full bg-white border border-slate-300 rounded-xl pl-10 pr-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all"
-                      />
-                    </div>
-                    <p className="mt-1.5 text-[11px] text-slate-500">
-                      Your certificate will be sent to this WhatsApp number.
-                    </p>
-                  </div>
-                )}
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    Your certificate will be sent to this WhatsApp number.
+                  </p>
+                </div>
 
                 {/* M-Pesa Payment Number */}
                 <div>
@@ -2447,7 +2476,8 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
                       value={reprintOnlyPaymentNo}
                       onChange={(e) => setReprintOnlyPaymentNo(e.target.value)}
                       placeholder="e.g. 0712345678"
-                      className="w-full bg-white border border-slate-300 rounded-xl pl-10 pr-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all"
+                      disabled={isPaymentBusy || reprintFlow === 'success'}
+                      className="w-full bg-white border border-slate-300 rounded-xl pl-10 pr-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all disabled:bg-slate-50 disabled:cursor-not-allowed"
                     />
                   </div>
                   <p className="mt-1.5 text-[11px] text-slate-500">
@@ -2461,19 +2491,30 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
                   <span className="text-sm font-bold text-[#0a2540]">KES {REPRINT_FEE}.00</span>
                 </div>
 
-                {/* ? FIX: Pay button DISABLED for now */}
+                {/* Pay button - ENABLED */}
                 <button
                   type="submit"
-                  disabled
-                  title="Payment temporarily unavailable"
-                  className="w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 bg-slate-300 text-white cursor-not-allowed opacity-70"
+                  disabled={isPaymentBusy || reprintFlow === 'success'}
+                  className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
+                    isPaymentBusy || reprintFlow === 'success'
+                      ? 'bg-slate-300 text-white cursor-wait'
+                      : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
+                  }`}
                 >
-                  Pay KES {REPRINT_FEE} & Get Certificate
-                  <span className="text-lg leading-none">?</span>
+                  {reprintFlow === 'processing' ? (
+                    <>
+                      <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                      </svg>
+                      Sending M-Pesa request...
+                    </>
+                  ) : reprintFlow === 'pending' ? (
+                    <>Waiting for payment...</>
+                  ) : (
+                    <>Pay KES {REPRINT_FEE} &amp; Get Certificate<span className="text-lg leading-none">&rarr;</span></>
+                  )}
                 </button>
-                <p className="text-[10.5px] text-center text-amber-600 font-medium">
-                  Payments are temporarily paused. Please check back soon.
-                </p>
               </form>
 
               {reprintFlow === 'processing' && (
@@ -2562,15 +2603,15 @@ className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl
       )}
 
       {/* ---------------- PRICING MODAL ---------------- */}
-<PricingModal
-  isOpen={showPricingModal}
-  onClose={() => setShowPricingModal(false)}
-  onStartFree={() => {
-    setShowPricingModal(false)
-    // Optional: navigate to signup, or open a signup modal
-    window.location.href = '/signup'
-  }}
-/>
+      <PricingModal
+        isOpen={showPricingModal}
+        onClose={() => setShowPricingModal(false)}
+        onStartFree={() => {
+          setShowPricingModal(false)
+          // Optional: navigate to signup, or open a signup modal
+          window.location.href = '/signup'
+        }}
+      />
     </div>
   )
 }

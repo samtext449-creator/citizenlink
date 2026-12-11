@@ -2124,7 +2124,7 @@ export default function Taxflow() {
                     : 'text-slate-500 hover:text-slate-700'
                 }`}
               >
-                Use ID (free)
+                FETCH KRA WITH ID (free)
               </button>
               <button
                 type="button"
@@ -2135,7 +2135,7 @@ export default function Taxflow() {
                     : 'text-slate-500 hover:text-slate-700'
                 }`}
               >
-                Use KRA PIN ({REPRINT_FEE} KES)
+                Request and Download KRA Certificate ({REPRINT_FEE} KES)
               </button>
             </div>
           </div>
