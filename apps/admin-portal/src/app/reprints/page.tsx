@@ -18,6 +18,7 @@ import {
   Pause,
   Send,
   XCircle,
+  MessageCircle, // <-- ADDED
 } from 'lucide-react';
 import AdminSidebar from '@/components/AdminSidebar';
 import {
@@ -416,12 +417,26 @@ export default function ReprintsPage() {
                           <Mail className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
                           <span className="text-gray-600 truncate">{item.email}</span>
                         </div>
+                        
+                        {/* M-Pesa Payment Phone */}
                         <div className="flex items-center gap-2 text-xs">
                           <Phone className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
                           <span className="font-mono text-gray-600">
                             {item.payment_phone}
                           </span>
+                          <span className="text-[9px] text-gray-400 bg-gray-100 px-1 rounded" title="M-Pesa Payment Number">M-Pesa</span>
                         </div>
+
+                        {/* NEW: WhatsApp Delivery Number */}
+                        {item.whatsapp && (
+                          <div className="flex items-center gap-2 text-xs">
+                            <MessageCircle className="h-3.5 w-3.5 text-green-500 flex-shrink-0" />
+                            <span className="font-mono text-gray-600">
+                              {item.whatsapp}
+                            </span>
+                            <span className="text-[9px] text-green-700 bg-green-50 px-1 rounded border border-green-200" title="WhatsApp Delivery Number">WhatsApp</span>
+                          </div>
+                        )}
                       </div>
 
                       <div className="mt-3 flex items-center gap-3 text-[11px] text-gray-500 flex-wrap">

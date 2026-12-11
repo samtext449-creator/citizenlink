@@ -38,6 +38,9 @@ export interface ReprintRequest {
   email: string;
   payment_phone: string;
 
+  // ✅ NEW: WhatsApp delivery number (may be null for older records)
+  whatsapp: string | null;
+
   // Payment
   payment_status: PaymentStatus;         // maps to db `status`
   payment_amount: number;                 // maps to db `amount`
