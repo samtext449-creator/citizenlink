@@ -166,24 +166,34 @@ export default function Taxflow() {
   const [exemptionResult, setExemptionResult] = useState<ExemptionResult | null>(null)
   const [exemptionError, setExemptionError] = useState('')
 
+  // My Tax Station
+  const [showStationForm, setShowStationForm] = useState(false)
+  const [stationPin, setStationPin] = useState('')
+  const [isFetchingStation, setIsFetchingStation] = useState(false)
+  const [stationResult, setStationResult] = useState<{ kraPin: string; stationName: string } | null>(null)
+  const [stationError, setStationError] = useState('')
+
   // -- Turnstile State & Refs --
   const [pinTurnstileToken, setPinTurnstileToken] = useState<string | null>(null)
   const [verifyTurnstileToken, setVerifyTurnstileToken] = useState<string | null>(null)
   const [obligationsTurnstileToken, setObligationsTurnstileToken] = useState<string | null>(null)
   const [certTurnstileToken, setCertTurnstileToken] = useState<string | null>(null)
   const [exemptionTurnstileToken, setExemptionTurnstileToken] = useState<string | null>(null)
+  const [stationTurnstileToken, setStationTurnstileToken] = useState<string | null>(null)
 
   const pinTurnstileTokenRef = useRef<string | null>(null)
   const verifyTurnstileTokenRef = useRef<string | null>(null)
   const obligationsTurnstileTokenRef = useRef<string | null>(null)
   const certTurnstileTokenRef = useRef<string | null>(null)
   const exemptionTurnstileTokenRef = useRef<string | null>(null)
+  const stationTurnstileTokenRef = useRef<string | null>(null)
 
   const pinTurnstileRef = useRef<any>(null)
   const verifyTurnstileRef = useRef<any>(null)
   const obligationsTurnstileRef = useRef<any>(null)
   const certTurnstileRef = useRef<any>(null)
   const exemptionTurnstileRef = useRef<any>(null)
+  const stationTurnstileRef = useRef<any>(null)
 
   // -- Lookup mode: 'id' = fetch PIN (free), 'pin' = request cert (KES 25) --
   const [lookupMode, setLookupMode] = useState<'id' | 'pin'>('id')
@@ -672,6 +682,68 @@ export default function Taxflow() {
     exemptionTurnstileTokenRef.current = null
   }
 
+  // -- Handlers for My Tax Station --
+  const handleStationSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const cleanPin = stationPin.trim().toUpperCase()
+
+    if (!cleanPin || cleanPin.length < 10) {
+      setStationError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
+      return
+    }
+
+    const token = stationTurnstileTokenRef.current
+
+    if (!token) {
+      setStationError('Please complete the security check.')
+      return
+    }
+
+    setIsFetchingStation(true)
+    setStationError('')
+    setStationResult(null)
+
+    try {
+      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/station/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kraPin: cleanPin,
+          turnstileToken: token
+        }),
+      })
+
+      const data = await res.json().catch(() => ({}))
+
+      if (!res.ok || !data.success) {
+        setStationError(getKraErrorMessage(data, res.status))
+        return
+      }
+
+      setStationResult({
+        kraPin: data.data.kraPin,
+        stationName: data.data.stationName,
+      })
+    } catch (err) {
+      console.error('[KRA STATION] error', err)
+      setStationError('Network error. Please check your connection and try again.')
+    } finally {
+      setIsFetchingStation(false)
+      stationTurnstileTokenRef.current = null
+      stationTurnstileRef.current?.reset()
+      setStationTurnstileToken(null)
+    }
+  }
+
+  const resetStationForm = () => {
+    setStationPin('')
+    setStationResult(null)
+    setStationError('')
+    setIsFetchingStation(false)
+    setStationTurnstileToken(null)
+    stationTurnstileTokenRef.current = null
+  }
+
   // -- KRA PIN mode: pay KES 25 and receive the certificate on WhatsApp --
   const handlePinModeSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -969,7 +1041,7 @@ export default function Taxflow() {
     { title: 'Check My Obligations', desc: 'View all your active tax obligations', tag: 'NEW', color: 'bg-emerald-50 border-emerald-200', hover: 'hover:border-emerald-400 hover:shadow-emerald-100', onClick: () => setShowObligationsForm(true), isActive: true },
     { title: 'Verify KRA Certificates and Licenses', desc: 'Verify Fake TCC and eTIMS Invoice', tag: 'NEW', color: 'bg-rose-50 border-rose-200', hover: 'hover:border-rose-400 hover:shadow-rose-100', onClick: () => setShowVerifyCertForm(true), isActive: true },
     { title: 'Tax Exemption Status', desc: 'Check if you are exempted from Income Tax', tag: 'NEW', color: 'bg-amber-50 border-amber-200', hover: 'hover:border-amber-400 hover:shadow-amber-100', onClick: () => setShowExemptionForm(true), isActive: true },
-    { title: 'Rental Tax Returns', desc: 'Filing for rental income properties', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Rental Tax Returns'); setShowComingSoon(true) }, isActive: false },
+    { title: 'My Tax Station Office', desc: 'Find your assigned KRA tax station', tag: 'NEW', color: 'bg-teal-50 border-teal-200', hover: 'hover:border-teal-400 hover:shadow-teal-100', onClick: () => setShowStationForm(true), isActive: true },
     { title: 'Verify Supplier', desc: 'Confirm supplier tax compliance status', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Verify Supplier'); setShowComingSoon(true) }, isActive: false },
     { title: 'Check My Tax Compliance', desc: 'View your overall tax compliance', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Check My Tax Compliance'); setShowComingSoon(true) }, isActive: false },
     { title: 'Nil Tax Automation', desc: 'Automate your nil tax returns seamlessly', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Nil Tax Automation'); setShowComingSoon(true) }, isActive: false },
@@ -1211,7 +1283,14 @@ export default function Taxflow() {
                     <div>
                       <h3 className="text-[15px] font-semibold text-[#0a2540]">Check My Tax Station</h3>
                       <p className="text-[13px] text-slate-600 mt-1">
-                        Find your station, <Link href="#tax-station" className="text-blue-600 hover:underline">Click Here</Link>
+                        Find your station,{' '}
+                        <button
+                          type="button"
+                          onClick={() => setShowStationForm(true)}
+                          className="text-blue-600 hover:underline"
+                        >
+                          Click Here
+                        </button>
                       </p>
                     </div>
                   </div>
@@ -1784,6 +1863,130 @@ export default function Taxflow() {
 
               <button
                 onClick={resetExemptionForm}
+                className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
+              >
+                Check Another PIN
+              </button>
+            </div>
+          )}
+
+          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
+            <p className="text-xs text-slate-400">
+              Powered by <span className="font-semibold text-slate-500">Xeco Group</span>
+            </p>
+          </div>
+        </ModalOverlay>
+      )}
+
+      {/* ------------ MY TAX STATION FORM ------------ */}
+      {showStationForm && (
+        <ModalOverlay onClose={() => { setShowStationForm(false); resetStationForm() }} size="large">
+          <div className="text-center mb-6">
+            <div className="bg-teal-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-teal-100">
+              <MapPin className="h-7 w-7 sm:h-8 sm:w-8 text-teal-600" />
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">My Tax Station Office</h2>
+            <p className="text-sm sm:text-base text-slate-500 mt-1">Find the KRA tax station assigned to your PIN.</p>
+          </div>
+
+          <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200/60">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Your data is processed in line with the Kenya Data Protection Act, 2019.{' '}
+              <a
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
+              >
+                How we handle your data
+              </a>
+            </p>
+          </div>
+
+          {stationError && (
+            <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-red-700">{stationError}</p>
+            </div>
+          )}
+
+          {!stationResult ? (
+            <form className="space-y-4" onSubmit={handleStationSubmit}>
+              <div>
+                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                  KRA PIN <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={stationPin}
+                  onChange={(e) => setStationPin(e.target.value.toUpperCase())}
+                  placeholder="e.g. A020360004V"
+                  disabled={isFetchingStation}
+                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
+                />
+              </div>
+
+              <div className="flex justify-start my-2">
+                <Turnstile
+                  ref={stationTurnstileRef}
+                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
+                  onSuccess={(token) => {
+                    stationTurnstileTokenRef.current = token
+                    setStationTurnstileToken(token)
+                    setStationError('')
+                  }}
+                  onExpire={() => {
+                    stationTurnstileTokenRef.current = null
+                    setStationTurnstileToken(null)
+                  }}
+                  options={{ theme: 'light' }}
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={isFetchingStation || !stationTurnstileToken}
+                className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
+                  isFetchingStation || !stationTurnstileToken
+                    ? 'bg-slate-300 text-white cursor-wait'
+                    : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
+                }`}
+              >
+                {isFetchingStation ? (
+                  <>
+                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    Finding your station...
+                  </>
+                ) : (
+                  <>Find My Tax Station<span className="text-lg leading-none">&rarr;</span></>
+                )}
+              </button>
+            </form>
+          ) : (
+            <div className="mt-5 space-y-4">
+              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
+                <div className="bg-teal-50 px-4 py-3 border-b border-teal-100 flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 text-teal-600" />
+                  <span className="text-sm font-semibold text-teal-800">Station Found</span>
+                </div>
+                <div className="p-4 space-y-3 text-sm">
+                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                    <span className="text-slate-500">KRA PIN</span>
+                    <span className="font-mono font-bold text-[#0a2540]">{stationResult.kraPin}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-500">Tax Station</span>
+                    <span className="font-semibold text-slate-900">{stationResult.stationName}</span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={resetStationForm}
                 className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
               >
                 Check Another PIN
@@ -2476,19 +2679,20 @@ export default function Taxflow() {
                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                       </svg>
-                      Sending M-Pesa request...
+                      Initiating M-Pesa...
                     </>
                   ) : reprintFlow === 'pending' ? (
-                    <>Waiting for payment...</>
+                    <>Waiting for Payment Confirmation...</>
+                  ) : reprintFlow === 'success' ? (
+                    <>
+                      <CheckCircle className="w-5 h-5" />
+                      Payment Successful!
+                    </>
                   ) : (
-                    <>Pay KES {REPRINT_FEE} &amp; Get Certificate<span className="text-lg leading-none">&rarr;</span></>
+                    <>Pay &amp; Download<span className="text-lg leading-none">&rarr;</span></>
                   )}
                 </button>
               </form>
-
-
-
-
             </>
           )}
 
@@ -2499,63 +2703,27 @@ export default function Taxflow() {
           </div>
         </ModalOverlay>
       )}
-
-      {/* ---------------- PAYMENT STATUS MODAL ---------------- */}
-      <PaymentStatusModal
-        flow={reprintFlow}
-        amount={REPRINT_FEE}
-        elapsedSeconds={Math.floor(reprintPollCount * 2.5)}
-        success={reprintSuccess}
-        error={reprintOnlyError || reprintError}
-        onDone={resetReprintForm}
-        onRetry={handlePaymentRetry}
-        onCheckAgain={handleCheckAgain}
-        onClose={handlePaymentRetry}
-      />
-
-      {/* ---------------- PRICING MODAL ---------------- */}
-      <PricingModal
-        isOpen={showPricingModal}
-        onClose={() => setShowPricingModal(false)}
-        onStartFree={() => {
-          setShowPricingModal(false)
-          // Optional: navigate to signup, or open a signup modal
-          window.location.href = '/signup'
-        }}
-      />
     </div>
   )
 }
 
-// ---------------- MODAL OVERLAY COMPONENT ----------------
-function ModalOverlay({
-  children,
-  onClose,
-  size = 'default',
-}: {
-  children: React.ReactNode
-  onClose: () => void
-  size?: 'default' | 'large'
-}) {
+// --- Helper Components (Placeholder for existing ModalOverlay) ---
+function ModalOverlay({ children, onClose, size = 'default' }: { children: React.ReactNode, onClose: () => void, size?: 'default' | 'large' }) {
   return (
-    <div
-      className="fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto" onClick={onClose}>
       <div
-        className={`relative w-full ${
-          size === 'large' ? 'max-w-lg sm:max-w-xl' : 'max-w-md'
-        } bg-white rounded-2xl sm:rounded-3xl shadow-2xl p-5 sm:p-7 max-h-[92vh] overflow-y-auto`}
+        className={`bg-white rounded-[2rem] shadow-2xl w-full relative my-auto ${size === 'large' ? 'max-w-lg' : 'max-w-md'}`}
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="p-6 sm:p-8">
+          {children}
+        </div>
         <button
           onClick={onClose}
-          className="absolute top-3 right-3 sm:top-4 sm:right-4 text-slate-400 hover:text-slate-700 p-1.5 rounded-full hover:bg-slate-100 transition-all z-10"
-          aria-label="Close"
+          className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors"
         >
-          <X className="w-5 h-5" />
+          <X className="h-5 w-5" />
         </button>
-        {children}
       </div>
     </div>
   )
