@@ -220,4 +220,9 @@ const CSS = `
   .pm-card,.pm-card-out,.pm-backdrop,.pm-backdrop-out,.pm-content,.pm-badge,.pm-badge-circle,.pm-badge-tick{animation-duration:.01s!important;animation-delay:0s!important}
   .pm-spinner::before{animation:none}
 }
+.pm-spinner::before,.pm-spinner-ring,.pm-spinner-arc{content:"";position:absolute;inset:0;border-radius:50%;border:3px solid #fff;background:none;box-sizing:border-box;opacity:0;animation:pm-ripple 1.8s ease-out infinite}
+.pm-spinner-ring{animation-delay:.6s}
+.pm-spinner-arc{animation-delay:1.2s}
+@keyframes pm-ripple{0%{transform:scale(.15);opacity:1}100%{transform:scale(1.5);opacity:0}}
+@media (prefers-reduced-motion:reduce){.pm-spinner-ring{animation:none;opacity:1}}
 `
