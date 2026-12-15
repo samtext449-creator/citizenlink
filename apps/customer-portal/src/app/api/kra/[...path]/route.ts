@@ -1,54 +1,47 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-const API = process.env.XECOFLOW_PAY_URL || 'https://xecoflow-pay.onrender.com'
-const ALLOWED = [
-  'pin/fetch', 'pin/verify', 'pin/obligations',
-  'tcc/verify', 'itexemption/verify', 'station/verify',
-]
-const fail = (status: number, message: string, extra?: unknown) =>
-  NextResponse.json({ success: false, error: { message }, extra }, { status })
+const API =
+  process.env.XECOFLOW_PAY_URL ||
+  process.env.NEXT_PUBLIC_XECOFLOW_PAY_URL ||
+  'https://xecoflow-pay.onrender.com'
+const ALLOWED = ['pin/fetch', 'pin/verify', 'pin/obligations', 'tcc/verify', 'itexemption/verify']
+const fail = (status: number, message: string, code: string) =>
+  NextResponse.json({ success: false, error: { code, message } }, { status })
 
-export async function POST(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   try {
-    const { path: segments } = await ctx.params
-    const path = segments.join('/')
-    console.log('[api/kra] path =', path)
-
-    if (!ALLOWED.includes(path)) return fail(404, `Unknown service: ${path}`)
+    const path = (await params).path.join('/')
+    if (!ALLOWED.includes(path)) return fail(404, 'Unknown service.', 'UNKNOWN_SERVICE')
 
     const key = process.env.INTERNAL_API_KEY
-    if (!key) return fail(500, 'INTERNAL_API_KEY is not set in the portal env')
+    if (!key) return fail(500, 'The portal has no INTERNAL_API_KEY.', 'NO_PORTAL_KEY')
 
-    let body: any = {}
-    try { body = await req.json() } catch (e: any) {
-      return fail(400, `Invalid JSON body: ${e?.message}`)
-    }
-
-    const meRes = await fetch(new URL('/api/auth/me', req.url), {
+    // Check the login using the public address of this site
+    const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host')
+    const proto =
+      req.headers.get('x-forwarded-proto') ?? (host?.startsWith('localhost') ? 'http' : 'https')
+    const me = await fetch(`${proto}://${host}/api/auth/me`, {
       headers: { cookie: req.headers.get('cookie') ?? '' },
       cache: 'no-store',
     })
-    const meText = await meRes.text()
-    let user: any = null
-    try { user = JSON.parse(meText) } catch {}
-    console.log('[api/kra] auth/me', meRes.status, meText.slice(0, 200))
-    if (!meRes.ok || !user?.success) return fail(401, 'Please log in again.')
+    const user = await me.json().catch(() => null)
+    if (!me.ok || !user?.success) return fail(401, 'Please log in again.', 'NOT_LOGGED_IN')
 
-    const upstream = await fetch(`${API}/v1/kratax/${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...body, turnstileToken: key }),
-    })
-    const text = await upstream.text()
-    console.log('[api/kra] upstream', path, upstream.status, text.slice(0, 300))
-
-    let json: any
-    try { json = JSON.parse(text) } catch {
-      return fail(502, `Backend returned non-JSON (status ${upstream.status})`, text.slice(0, 200))
+    let res: Response
+    try {
+      res = await fetch(`${API}/v1/kratax/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...(await req.json()), turnstileToken: key }),
+        signal: AbortSignal.timeout(45000),
+      })
+    } catch {
+      return fail(502, 'Could not reach the KRA service. Please try again.', 'BACKEND_UNREACHABLE')
     }
-    return NextResponse.json(json, { status: upstream.status })
-  } catch (err: any) {
-    console.error('[api/kra] unhandled:', err)
-    return fail(500, `Route error: ${err?.message || String(err)}`)
+    const data = await res.json().catch(() => ({ success: false }))
+    return NextResponse.json(data, { status: res.status })
+  } catch (e) {
+    console.error('[api/kra]', e)
+    return fail(500, 'Portal error: ' + (e as Error).message, 'PORTAL_ERROR')
   }
 }
