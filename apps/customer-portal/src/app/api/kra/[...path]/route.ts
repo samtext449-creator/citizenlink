@@ -4,7 +4,7 @@ const API =
   process.env.XECOFLOW_PAY_URL ||
   process.env.NEXT_PUBLIC_XECOFLOW_PAY_URL ||
   'https://xecoflow-pay.onrender.com'
-const ALLOWED = ['pin/fetch', 'pin/verify', 'pin/obligations', 'tcc/verify', 'itexemption/verify']
+const ALLOWED = ['pin/fetch', 'pin/verify', 'pin/obligations', 'tcc/verify', 'itexemption/verify', 'station/verify']
 const fail = (status: number, message: string, code: string) =>
   NextResponse.json({ success: false, error: { code, message } }, { status })
 
