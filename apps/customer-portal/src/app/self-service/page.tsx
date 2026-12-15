@@ -250,6 +250,7 @@ function ServiceModal({ service, onClose }: { service: Service; onClose: () => v
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
+  const [needTokens, setNeedTokens] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -258,6 +259,7 @@ function ServiceModal({ service, onClose }: { service: Service; onClose: () => v
     if (bad) return setError(bad.error || `Please check ${bad.label}.`);
 
     setSubmitting(true);
+    setNeedTokens(false);
     setError("");
     try {
       const res = await fetch(`/api/kra/${service.path}`, {
@@ -269,7 +271,7 @@ function ServiceModal({ service, onClose }: { service: Service; onClose: () => v
 
       if (service.id === "exemption" && (data?.error?.code === "900" || data?.data?.response_code === "900")) {
         setResult(service.read!({ response_code: "900" }));
-      } else if (!res.ok || !data.success) {
+      } else if (res.status === 402) { setNeedTokens(true); setError(data?.error?.message || "You do not have enough tokens. Please top up to continue."); } else if (!res.ok || !data.success) {
         setError(getKraErrorMessage(data, res.status));
       } else {
         setResult(service.read!(data.data || {}));
@@ -327,7 +329,7 @@ function ServiceModal({ service, onClose }: { service: Service; onClose: () => v
             {error && (
               <div className="flex items-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
                 <AlertCircle size={17} className="shrink-0" />
-                {error}
+                {error}{needTokens && (<button type="button" onClick={() => { window.location.href = "/dashboard?page=My%20Subscription"; }} className="ml-auto shrink-0 rounded-lg bg-[#0B1B36] px-3 py-1.5 text-xs font-semibold text-white">Top up</button>)}
               </div>
             )}
 

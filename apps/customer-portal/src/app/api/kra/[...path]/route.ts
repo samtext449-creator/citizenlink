@@ -1,31 +1,49 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
 
-const API =
-  process.env.XECOFLOW_PAY_URL ||
-  process.env.NEXT_PUBLIC_XECOFLOW_PAY_URL ||
-  'https://xecoflow-pay.onrender.com'
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+const API = process.env.XECOFLOW_PAY_URL || process.env.NEXT_PUBLIC_XECOFLOW_PAY_URL || 'https://xecoflow-pay.onrender.com'
+const COST = 0.95
 const ALLOWED = ['pin/fetch', 'pin/verify', 'pin/obligations', 'tcc/verify', 'itexemption/verify', 'station/verify']
-const fail = (status: number, message: string, code: string) =>
-  NextResponse.json({ success: false, error: { code, message } }, { status })
+const fail = (status: number, code: string, message: string, extra: object = {}) =>
+  NextResponse.json({ success: false, error: { code, message }, ...extra }, { status })
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   try {
     const path = (await params).path.join('/')
-    if (!ALLOWED.includes(path)) return fail(404, 'Unknown service.', 'UNKNOWN_SERVICE')
+    if (!ALLOWED.includes(path)) return fail(404, 'UNKNOWN_SERVICE', 'Unknown service.')
 
     const key = process.env.INTERNAL_API_KEY
-    if (!key) return fail(500, 'The portal has no INTERNAL_API_KEY.', 'NO_PORTAL_KEY')
+    const dbUrl = process.env.SUPABASE_URL
+    const dbKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+    const authUrl = process.env.AUTH_ENGINE_URL
+    if (!key || !dbUrl || !dbKey || !authUrl) return fail(500, 'NOT_CONFIGURED', 'Server is not configured.')
 
-    // Check the login using the public address of this site
-    const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host')
-    const proto =
-      req.headers.get('x-forwarded-proto') ?? (host?.startsWith('localhost') ? 'http' : 'https')
-    const me = await fetch(`${proto}://${host}/api/auth/me`, {
-      headers: { cookie: req.headers.get('cookie') ?? '' },
+    // Who is this user?
+    const session = req.cookies.get('xeco_session')?.value
+    if (!session) return fail(401, 'NOT_LOGGED_IN', 'Please log in again.')
+    const me = await fetch(`${authUrl}/v1/auth/taxflow/me`, {
+      headers: { Cookie: `xeco_session=${session}` },
       cache: 'no-store',
     })
-    const user = await me.json().catch(() => null)
-    if (!me.ok || !user?.success) return fail(401, 'Please log in again.', 'NOT_LOGGED_IN')
+    const merchantId = (await me.json().catch(() => null))?.data?.merchant_id
+    if (!me.ok || !merchantId) return fail(401, 'NOT_LOGGED_IN', 'Please log in again.')
+
+    // Take the tokens first (one safe step)
+    const db = createClient(dbUrl, dbKey)
+    const id = String(merchantId)
+    const charged = await db.rpc('adjust_tokens', { p_merchant: id, p_delta: -COST })
+    if (charged.error) return fail(500, 'TOKEN_ERROR', 'Could not check your tokens. Please try again.')
+    if (charged.data === null) {
+      const { data: row } = await db.from('service_tokens').select('balance').eq('merchant_id', id).maybeSingle()
+      return fail(402, 'INSUFFICIENT_TOKENS', `You need ${COST} tokens for this request. Please top up to continue.`, {
+        tokens: { balance: Number(row?.balance ?? 0), cost: COST },
+      })
+    }
+
+    const refund = async () => Number((await db.rpc('adjust_tokens', { p_merchant: id, p_delta: COST })).data ?? charged.data)
 
     let res: Response
     try {
@@ -36,12 +54,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pat
         signal: AbortSignal.timeout(45000),
       })
     } catch {
-      return fail(502, 'Could not reach the KRA service. Please try again.', 'BACKEND_UNREACHABLE')
+      return fail(502, 'BACKEND_UNREACHABLE', 'Could not reach the KRA service. You were not charged.', {
+        tokens: { balance: await refund(), charged: 0 },
+      })
     }
+
     const data = await res.json().catch(() => ({ success: false }))
-    return NextResponse.json(data, { status: res.status })
+    if (!res.ok || !data.success) {
+      return NextResponse.json({ ...data, tokens: { balance: await refund(), charged: 0 } }, { status: res.status })
+    }
+    return NextResponse.json({ ...data, tokens: { balance: Number(charged.data), charged: COST } })
   } catch (e) {
     console.error('[api/kra]', e)
-    return fail(500, 'Portal error: ' + (e as Error).message, 'PORTAL_ERROR')
+    return fail(500, 'PORTAL_ERROR', 'Something went wrong. Please try again.')
   }
 }

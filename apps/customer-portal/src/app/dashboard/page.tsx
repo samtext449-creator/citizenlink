@@ -696,7 +696,7 @@ function DashboardHome({
     },
     {
       title: "Service Tokens",
-      value: pad(statsData.serviceTokens),
+      value: Number(statsData.serviceTokens).toFixed(2),
       description: "Deducted when you retrieve KRA data",
       icon: Coins,
       color: "bg-amber-50 text-amber-700",

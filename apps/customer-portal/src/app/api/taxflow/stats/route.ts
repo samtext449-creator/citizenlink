@@ -52,6 +52,8 @@ export async function GET() {
       console.error('Stats link count error:', linkError.message);
     }
 
+    const { data: tokenRow } = await supabase.from('service_tokens').select('balance').eq('merchant_id', String(merchantId)).maybeSingle();
+
     // 2 and 3: placeholders until the Workflows and Submissions tables exist
     const activeAutomationsCount = 0;
     const submissionsCount = 0;
