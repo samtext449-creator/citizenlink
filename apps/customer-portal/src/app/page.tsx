@@ -11,7 +11,6 @@ import {
   CheckCircle,
   Download,
   Search,
-  Menu,
   AlertCircle,
   Clock as ClockIcon,
   MapPin,
@@ -32,8 +31,7 @@ import {
 } from 'lucide-react'
 import { getKraErrorMessage } from '@/lib/krataxErrors'
 
-// 1. IMPORT THE NEW PRICING MODAL
-import PricingModal from '@/components/PricingModal'
+import Navbar from '@/components/Navbar'
 import PaymentStatusModal from '@/components/PaymentStatusModal'
 
 // --- Config -------------
@@ -105,11 +103,7 @@ type ReprintFlowState = 'idle' | 'processing' | 'pending' | 'success' | 'error' 
 export default function Taxflow() {
   const [activeCard, setActiveCard] = useState<number | null>(null)
   const [isLoaded, setIsLoaded] = useState(false)
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [isSupplierDrawerOpen, setIsSupplierDrawerOpen] = useState(false)
-
-  // 2. ADD STATE FOR PRICING MODAL
-  const [showPricingModal, setShowPricingModal] = useState(false)
 
   // Location
   const [userLocation, setUserLocation] = useState<{ lat: number, lng: number } | null>(null)
@@ -1145,77 +1139,8 @@ export default function Taxflow() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#fafafa] font-sans selection:bg-blue-100 selection:text-blue-900">
-{/* -------- HEADER -------- */}
-      <header className="sticky top-0 z-50 w-full bg-[#fafafa]/80 backdrop-blur-xl pt-3 sm:pt-4">
-        <div className="w-full px-2 sm:px-4 lg:px-6 pb-3 sm:pb-4">
-          <div className="bg-[#f3f4f6] rounded-full shadow-[0_2px_15px_-3px_rgba(0,0,0,0.07),0_10px_20px_-2px_rgba(0,0,0,0.04)] border border-slate-200/60 px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-4">
-            <Link href="/" className="flex items-center flex-shrink-0">
-              <span className="text-2xl font-extrabold tracking-tight text-[#0a2540]">
-                Taxflow<span className="text-blue-600">.</span>
-              </span>
-            </Link>
-
-            <nav className="hidden lg:flex items-center space-x-7">
-              <button className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors flex items-center gap-1 tracking-wide">
-                Products <ChevronDown className="w-4 h-4 text-slate-500" />
-              </button>
-              <button className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors tracking-wide">
-                Intergration
-              </button>
-              <button className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors flex items-center gap-1 tracking-wide">
-                Solutions <ChevronDown className="w-4 h-4 text-slate-500" />
-              </button>
-              <button className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors tracking-wide">
-                eTIMS
-              </button>
-              <button className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors tracking-wide">
-                Resources
-              </button>
-              <button
-                onClick={() => setShowPricingModal(true)}
-                className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors tracking-wide"
-              >
-                Pricing
-              </button>
-              <button className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors tracking-wide">
-                Contact
-              </button>
-            </nav>
-
-            <div className="flex items-center gap-3 sm:gap-4">
-              <button
-                onClick={() => setShowCheckStatus(true)}
-                className="p-2 text-slate-500 hover:text-[#0a2540] hover:bg-slate-200/50 rounded-full transition-all"
-                aria-label="Search"
-              >
-                <Search className="h-4 w-4" />
-              </button>
-
-              <Link
-                href="/login"
-                className="hidden sm:inline-flex text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors"
-              >
-                Log in
-              </Link>
-
-              <Link
-                href="/signup"
-                className="hidden sm:inline-flex bg-[#0a2540] hover:bg-[#112d4e] text-white text-sm font-semibold px-5 py-2.5 rounded-full transition-all duration-300 shadow-md hover:shadow-lg hover:-translate-y-0.5"
-              >
-                Get Started
-              </Link>
-
-              <button
-                className="p-2 text-slate-500 hover:text-[#0a2540] hover:bg-slate-200/50 rounded-full transition-all lg:hidden"
-                onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                aria-label="Menu"
-              >
-                <Menu className="h-5 w-5" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </header>
+      {/* -------- HEADER (shared component) -------- */}
+      <Navbar onSearchClick={() => setShowCheckStatus(true)} />
 
       {/* -------- MAIN CONTENT -------- */}
       <main className="flex-1 w-full relative">
@@ -2503,9 +2428,6 @@ export default function Taxflow() {
                     </div>
                   </div>
 
-
-
-
                   {reprintFlow === 'idle' && isReprintWindowOpen() && (
                     <button
                       onClick={handleGoToReprint}
@@ -2683,11 +2605,6 @@ export default function Taxflow() {
         onRetry={handlePaymentRetry}
         onCheckAgain={handleCheckAgain}
         onClose={handlePaymentRetry}
-      />
-      <PricingModal
-        isOpen={showPricingModal}
-        onClose={() => setShowPricingModal(false)}
-        onStartFree={() => { window.location.href = '/signup' }}
       />
     </div>
   )
