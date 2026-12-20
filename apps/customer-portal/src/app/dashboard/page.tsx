@@ -4,8 +4,8 @@ import { Suspense, useState, useMemo, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle, ArrowRight, Bell, CheckCircle2, ChevronDown, Clock3, Coins,
-  CreditCard, FileCheck2, FolderOpen, Filter, Link2, LogOut, PanelLeft,
-  Plus, Search, TrendingUp, UserRound, Workflow,
+  CreditCard, FileCheck2, FolderOpen, Filter, Link2, PanelLeft,
+  Plus, Search, TrendingUp, Workflow,
 } from "lucide-react";
 import Sidebar from "../../components/Sidebar";
 import MySubscriptionPage from "./MySubscription";
@@ -18,9 +18,16 @@ import SolaraAgent from "./SolaraAgent";
 import OnboardingTour from "../../components/OnboardingTour";
 import { ProfileGateProvider } from "../../components/ProfileGate";
 
-// --------------------------------------------------
-// Dashboard page
-// --------------------------------------------------
+const VALID_PAGES = [
+  "Overview",
+  "My Tax Profile",
+  "My Submissions",
+  "Linked Accounts",
+  "My Subscription",
+  "Profile",
+  "Help & Support",
+];
+
 export default function DashboardPage() {
   return (
     <Suspense fallback={<DashboardSkeleton />}>
@@ -33,13 +40,23 @@ function DashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
+  // Initial page from ?page=
   const [activePage, setActivePage] = useState(() => {
     const raw = searchParams.get("page");
     const p = raw === "KRA Verification" ? "Self Service" : raw;
-    return p && p !== "Workflows" && p !== "Self Service" && p !== "Solora AI"
-      ? p
-      : "Overview";
+    return p && VALID_PAGES.includes(p) ? p : "Overview";
   });
+
+  // Sync activePage whenever the URL ?page= changes
+  useEffect(() => {
+    const raw = searchParams.get("page");
+    const p = raw === "KRA Verification" ? "Self Service" : raw;
+    if (p && VALID_PAGES.includes(p)) {
+      setActivePage(p);
+    } else if (!p) {
+      setActivePage("Overview");
+    }
+  }, [searchParams]);
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -73,7 +90,6 @@ function DashboardContent() {
     }
   }, [user, serverStatus]);
 
-  // Session expiry
   const WARNING_MS = 2 * 60 * 1000;
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [showExpiry, setShowExpiry] = useState(false);
@@ -121,7 +137,6 @@ function DashboardContent() {
     };
   }, [router, searchParams]);
 
-  // Tour
   useEffect(() => {
     if (!isLoading && activePage === "Overview") {
       const hasSeenTour = localStorage.getItem("taxflow_tour_completed");
@@ -132,7 +147,6 @@ function DashboardContent() {
     }
   }, [isLoading, activePage]);
 
-  // Session clock
   useEffect(() => {
     if (!expiresAt) return;
     const tick = () => {
@@ -189,6 +203,7 @@ function DashboardContent() {
       return;
     }
     setActivePage(name);
+    router.push(`/dashboard?page=${encodeURIComponent(name)}`);
   }
 
   async function handleSignOut() {
@@ -255,8 +270,7 @@ function DashboardContent() {
                   <AlertCircle size={17} className="shrink-0 text-yellow-700" />
                   <p className="truncate text-[13px] font-semibold text-yellow-900">To start your journey of automation, complete your profile</p>
                   <button onClick={() => router.push("/self-declaration")} className="inline-flex shrink-0 items-center gap-1 rounded-md bg-yellow-400 px-3 py-0.5 text-[13px] font-semibold text-yellow-950 transition hover:bg-yellow-500">
-                    Complete Profile
-                    <ArrowRight size={13} />
+                    Complete Profile <ArrowRight size={13} />
                   </button>
                 </>
               )}
@@ -385,7 +399,7 @@ function DashboardHome({
 
   const statCards = [
     { title: "Active Automations", value: pad(statsData.activeAutomations), description: "Tax processes set up with TaxFlow", icon: Workflow, color: "bg-blue-50 text-blue-700", trend: "No changes this month" },
-    { title: "KRA Linked Accounts", value: pad(statsData.linkedAccounts), description: "Connected accounts", icon: Link2, color: "bg-indigo-50 text-indigo-700", trend: `${statsData.linkedAccounts} ${statsData.linkedAccounts === 1 ? "account" : "accounts"} linked` },
+    { title: "Linked Accounts", value: pad(statsData.linkedAccounts), description: "Connected accounts", icon: Link2, color: "bg-indigo-50 text-indigo-700", trend: `${statsData.linkedAccounts} ${statsData.linkedAccounts === 1 ? "account" : "accounts"} linked` },
     { title: "Submissions", value: pad(statsData.submissions), description: "Total submitted applications", icon: FileCheck2, color: "bg-violet-50 text-violet-700", trend: "0% this month" },
     { title: "Service Tokens", value: Number(statsData.serviceTokens).toFixed(2), description: "Deducted when you retrieve KRA data", icon: Coins, color: "bg-amber-50 text-amber-700", trend: "" },
   ];
@@ -443,7 +457,7 @@ function DashboardHome({
       <section data-tour="stats" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {statCards.map((stat) => {
           const Icon = stat.icon;
-          const isLinkedAccounts = stat.title === "KRA Linked Accounts";
+          const isLinkedAccounts = stat.title === "Linked Accounts";
           const isTokens = stat.title === "Service Tokens";
           return (
             <div key={stat.title} data-tour={isLinkedAccounts ? "stat-linked" : isTokens ? "stat-tokens" : undefined} className="relative rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
@@ -602,9 +616,6 @@ function DashboardHome({
   );
 }
 
-// --------------------------------------------------
-// Loading skeleton
-// --------------------------------------------------
 function DashboardSkeleton() {
   return (
     <div className="space-y-8 animate-pulse">
@@ -632,9 +643,6 @@ function DashboardSkeleton() {
   );
 }
 
-// --------------------------------------------------
-// Reusable
-// --------------------------------------------------
 function QuickAction({
   icon: Icon,
   title,
