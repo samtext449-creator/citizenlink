@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import { useState, useEffect, useRef } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import {
   House, Sparkles, Workflow, FileText, LayoutGrid, FileCheck2,
   Link2, CreditCard, UserRound, CircleHelp, X,
@@ -44,6 +44,7 @@ export default function Sidebar({
 }: SidebarProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
 
@@ -63,8 +64,19 @@ export default function Sidebar({
   const userInitials = getInitials(displayName);
   const userEmail = user?.email || "user@example.com";
 
+  const pageParam = searchParams.get("page") || "";
+
   function isActive(href: string) {
-    if (href.startsWith("/dashboard?page=")) return false;
+    if (href.includes("?page=")) {
+      if (pathname !== "/dashboard") return false;
+      const targetPage = decodeURIComponent(href.split("?page=")[1]);
+      return pageParam === targetPage;
+    }
+
+    if (href === "/dashboard") {
+      return pathname === "/dashboard" && !pageParam;
+    }
+
     return pathname === href || pathname.startsWith(href + "/");
   }
 
