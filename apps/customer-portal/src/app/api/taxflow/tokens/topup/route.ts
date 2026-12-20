@@ -25,7 +25,7 @@ function normalizeKenyanPhone(input: string): string {
   return digits
 }
 
-async function getMerchant(req: NextRequest): Promise<string | null> {
+async function getIdentity(req: NextRequest): Promise<{ id: string; email: string | null } | null> {
   const authUrl = process.env.AUTH_ENGINE_URL
   const session = req.cookies.get('xeco_session')?.value
   if (!authUrl || !session) return null
@@ -33,8 +33,10 @@ async function getMerchant(req: NextRequest): Promise<string | null> {
     headers: { Cookie: `xeco_session=${session}` },
     cache: 'no-store',
   })
-  const id = (await me.json().catch(() => null))?.data?.merchant_id
-  return me.ok && id ? String(id) : null
+  const json = await me.json().catch(() => null)
+  const id = json?.data?.merchant_id
+  const email = json?.data?.email ?? null
+  return me.ok && id ? { id: String(id), email } : null
 }
 
 export async function POST(req: NextRequest) {
@@ -48,13 +50,14 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const merchantId = await getMerchant(req)
-    if (!merchantId) {
+    const ident = await getIdentity(req)
+    if (!ident) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_LOGGED_IN', message: 'Please log in again.' } },
         { status: 401 }
       )
     }
+    const merchantId = ident.id
 
     const body = await req.json().catch(() => ({}))
     const pkgKey = String(body.package ?? body.tokens ?? '')
@@ -75,6 +78,14 @@ export async function POST(req: NextRequest) {
     }
     const whatsapp = normalizeKenyanPhone(phoneRaw)
 
+    const email = String(body.email || ident.email || '').trim()
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return NextResponse.json(
+        { success: false, error: { code: 'INVALID_EMAIL', message: 'A valid email is required for the payment receipt.' } },
+        { status: 400 }
+      )
+    }
+
     const db = createClient(dbUrl, dbKey)
     const reference = `TOK-${merchantId}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`
 
@@ -92,9 +103,6 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Same initiate pattern as CertificateModal:
-    // POST ${XECOFLOW_PAY_BASE}/v1/kratax/reprint/initiate
-    // deliveryMethod = "whatsapp" so the pay service handles delivery + M-Pesa STK.
     let payRes: Response
     try {
       payRes = await fetch(`${PAY_BASE}/v1/kratax/reprint/initiate`, {
@@ -103,11 +111,10 @@ export async function POST(req: NextRequest) {
         body: JSON.stringify({
           fullName: 'Service Tokens Customer',
           idOrPin: reference,
-          email: body.email || null,
+          email,
           whatsapp,
           deliveryMethod: 'whatsapp',
           paymentPhone: phoneRaw,
-          // Some pay services expect amount; harmless if ignored:
           amount: pkg.amount,
           description: `TaxFlow ${pkg.tokens} service tokens`,
         }),
@@ -131,7 +138,6 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Store the pay-service request_id so we can poll later
     await db
       .from('service_token_topups')
       .update({ payment_request_id: requestId })
