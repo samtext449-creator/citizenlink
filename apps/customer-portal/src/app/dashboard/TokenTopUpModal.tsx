@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { Loader2, X, Coins, CheckCircle2, AlertCircle } from "lucide-react";
 
 const PACKAGES = [
-  { tokens: 10, price: 100 },
+  { tokens: 100, price: 10 },
   { tokens: 50, price: 450 },
   { tokens: 100, price: 800 },
   { tokens: 500, price: 3500 },
