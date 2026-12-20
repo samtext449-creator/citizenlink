@@ -23,13 +23,12 @@ export default function TokenTopUpModal({
   const [phone, setPhone] = useState("");
   const [flow, setFlow] = useState<Flow>("idle");
   const [error, setError] = useState("");
-  const [reference, setReference] = useState<string | null>(null);
   const [polls, setPolls] = useState(0);
   const timer = useRef<any>(null);
 
   useEffect(() => () => clearInterval(timer.current), []);
 
-  function poll(ref: string) {
+  function poll(reference: string) {
     clearInterval(timer.current);
     let n = 0;
     timer.current = setInterval(async () => {
@@ -42,7 +41,7 @@ export default function TokenTopUpModal({
         return;
       }
       try {
-        const res = await fetch(`/api/taxflow/tokens/topup/${encodeURIComponent(ref)}`, { cache: "no-store" });
+        const res = await fetch(`/api/taxflow/tokens/topup/${encodeURIComponent(reference)}`, { cache: "no-store" });
         const data = await res.json();
         if (data?.success && data?.topup?.status === "paid") {
           clearInterval(timer.current);
@@ -72,7 +71,6 @@ export default function TokenTopUpModal({
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data?.error?.message || "Could not initiate payment");
-      setReference(data.reference);
       setFlow("pending");
       poll(data.reference);
     } catch (e: any) {

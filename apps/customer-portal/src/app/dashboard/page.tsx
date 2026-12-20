@@ -17,6 +17,7 @@ import HelpSupportPage from "./HelpSupport";
 import SolaraAgent from "./SolaraAgent";
 import OnboardingTour from "../../components/OnboardingTour";
 import { ProfileGateProvider } from "../../components/ProfileGate";
+import TokenTopUpModal from "./TokenTopUpModal";
 
 const VALID_PAGES = [
   "Overview",
@@ -369,6 +370,7 @@ function DashboardHome({
   user: any;
 }) {
   const [statsLoaded, setStatsLoaded] = useState(false);
+  const [topUpOpen, setTopUpOpen] = useState(false);
   const [statsData, setStatsData] = useState({
     activeAutomations: 0,
     linkedAccounts: 0,
@@ -469,7 +471,7 @@ function DashboardHome({
                 {!statsLoaded ? (
                   <span className="h-5 w-24 animate-pulse rounded bg-slate-100" />
                 ) : isTokens ? (
-                  <button onClick={() => onNavigate("My Subscription")} className="flex items-center gap-1 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-slate-100">
+                  <button onClick={() => setTopUpOpen(true)} className="flex items-center gap-1 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-slate-100">
                     <Plus size={12} /> Top up token
                   </button>
                 ) : isLinkedAccounts ? (
@@ -612,6 +614,22 @@ function DashboardHome({
           <span>Showing {filteredSubmissions.length} of {submissions.length} submissions</span>
         </div>
       </section>
+
+      {topUpOpen && (
+        <TokenTopUpModal
+          onClose={() => setTopUpOpen(false)}
+          onSuccess={(newBalance) => {
+            if (typeof newBalance === "number") {
+              setStatsData((prev) => ({ ...prev, serviceTokens: newBalance }));
+            } else {
+              fetch("/api/taxflow/stats", { cache: "no-store" })
+                .then((r) => r.json())
+                .then((d) => d?.success && d.stats && setStatsData((prev) => ({ ...prev, ...d.stats })))
+                .catch(() => {});
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -685,3 +703,4 @@ function SectionPlaceholder({ title, onBack }: { title: string; onBack: () => vo
     </div>
   );
 }
+
