@@ -1,4 +1,4 @@
-// src/app/api/taxflow/stats/route.ts
+﻿// src/app/api/taxflow/stats/route.ts
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
@@ -52,9 +52,20 @@ export async function GET() {
       console.error('Stats link count error:', linkError.message);
     }
 
-    const { data: tokenRow } = await supabase.from('service_tokens').select('balance').eq('merchant_id', String(merchantId)).maybeSingle();
+    // 2. Read service token balance for this merchant
+    const { data: tokenRow, error: tokenError } = await supabase
+      .from('service_tokens')
+      .select('balance')
+      .eq('merchant_id', String(merchantId))
+      .maybeSingle();
 
-    // 2 and 3: placeholders until the Workflows and Submissions tables exist
+    if (tokenError) {
+      console.error('Stats token read error:', tokenError.message);
+    }
+
+    const serviceTokens = Number(tokenRow?.balance ?? 0);
+
+    // 3 and 4: placeholders until the Workflows and Submissions tables exist
     const activeAutomationsCount = 0;
     const submissionsCount = 0;
 
@@ -65,6 +76,7 @@ export async function GET() {
           linkedAccounts: linkedAccountsCount || 0,
           activeAutomations: activeAutomationsCount,
           submissions: submissionsCount,
+          serviceTokens,
         },
       },
       { headers: { 'Cache-Control': 'no-store' } }
