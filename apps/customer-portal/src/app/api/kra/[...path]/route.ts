@@ -7,6 +7,8 @@ export const dynamic = 'force-dynamic'
 const API = process.env.XECOFLOW_PAY_URL || process.env.NEXT_PUBLIC_XECOFLOW_PAY_URL || 'https://xecoflow-pay.onrender.com'
 const COST = 0.95
 const ALLOWED = ['pin/fetch', 'pin/verify', 'pin/obligations', 'tcc/verify', 'itexemption/verify', 'station/verify']
+// Services that are free (no token deduction)
+const FREE = new Set(['pin/fetch'])
 
 const fail = (status: number, code: string, message: string, extra: object = {}) =>
   NextResponse.json({ success: false, error: { code, message }, ...extra }, { status })
@@ -52,29 +54,40 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pat
 
     const db = createClient(dbUrl, dbKey)
     const id = String(merchantId)
-    const charged = await db.rpc('adjust_tokens', { p_merchant: id, p_delta: -COST })
-    if (charged.error) return fail(500, 'TOKEN_ERROR', 'Could not check your tokens. Please try again.')
-    if (charged.data === null) {
-      const { data: row } = await db.from('service_tokens').select('balance').eq('merchant_id', id).maybeSingle()
-      return fail(402, 'INSUFFICIENT_TOKENS', `You need ${COST} tokens for this request. Please top up to continue.`, {
-        tokens: { balance: Number(row?.balance ?? 0), cost: COST },
+
+    const isFree = FREE.has(path)
+    const effectiveCost = isFree ? 0 : COST
+
+    let balanceAfterCharge: number | null = null
+    let requestRef: string | null = null
+
+    if (!isFree) {
+      // Take tokens first (one safe step)
+      const charged = await db.rpc('adjust_tokens', { p_merchant: id, p_delta: -COST })
+      if (charged.error) return fail(500, 'TOKEN_ERROR', 'Could not check your tokens. Please try again.')
+      if (charged.data === null) {
+        const { data: row } = await db.from('service_tokens').select('balance').eq('merchant_id', id).maybeSingle()
+        return fail(402, 'INSUFFICIENT_TOKENS', `You need ${COST} tokens for this request. Please top up to continue.`, {
+          tokens: { balance: Number(row?.balance ?? 0), cost: COST },
+        })
+      }
+
+      balanceAfterCharge = Number(charged.data)
+      requestRef = `${path}-${Date.now()}`
+
+      await logTransaction(db, {
+        merchant_id: id,
+        amount: -COST,
+        type: 'deduction',
+        balance_after: balanceAfterCharge,
+        service: path,
+        reference: requestRef,
+        description: `KRA ${path}`,
       })
     }
 
-    const balanceAfterCharge = Number(charged.data)
-    const requestRef = `${path}-${Date.now()}`
-
-    await logTransaction(db, {
-      merchant_id: id,
-      amount: -COST,
-      type: 'deduction',
-      balance_after: balanceAfterCharge,
-      service: path,
-      reference: requestRef,
-      description: `KRA ${path}`,
-    })
-
     const refund = async () => {
+      if (isFree || balanceAfterCharge === null) return 0
       const r = await db.rpc('adjust_tokens', { p_merchant: id, p_delta: COST })
       const newBalance = Number(r.data ?? balanceAfterCharge)
 
@@ -109,7 +122,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pat
     if (!res.ok || !data.success) {
       return NextResponse.json({ ...data, tokens: { balance: await refund(), charged: 0 } }, { status: res.status })
     }
-    return NextResponse.json({ ...data, tokens: { balance: balanceAfterCharge, charged: COST } })
+
+    if (isFree) {
+      // No tokens involved; return a null balance like the pay service does
+      return NextResponse.json({ ...data, tokens: { balance: null, charged: 0 } })
+    }
+
+    return NextResponse.json({ ...data, tokens: { balance: balanceAfterCharge, charged: effectiveCost } })
   } catch (e) {
     console.error('[api/kra]', e)
     return fail(500, 'PORTAL_ERROR', 'Something went wrong. Please try again.')
