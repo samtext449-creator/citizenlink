@@ -1,54 +1,54 @@
-"use client";
+﻿"use client";
 
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2 } from "lucide-react";
-import WorkflowsPage from "./WorkflowsPage";
-import { SessionExpiryModal, useAuthSession } from "./useAuthSession";
-import { ProfileGateProvider, getProfileStatus } from "../../components/ProfileGate";
+import { PanelLeft } from "lucide-react";
+import Sidebar from "../../components/Sidebar";
+import WorkflowsPage from "../../components/workflows/WorkflowsPage";
+import { ProfileGateProvider } from "../../components/ProfileGate";
 
-// Standalone route: /workflows
 export default function WorkflowsRoute() {
   const router = useRouter();
-  const { user, ready, showExpiry, secondsLeft, extending, signOut, continueSession } =
-    useAuthSession();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [user, setUser] = useState<any>(null);
 
-  // Back to a dashboard page, e.g. goTo("My Subscription") or goTo("Overview")
-  const goTo = (page: string) =>
-    router.push(
-      page === "Overview" ? "/dashboard" : `/dashboard?page=${encodeURIComponent(page)}`
-    );
+  useEffect(() => {
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((r) => (r.status === 401 ? router.replace("/login") : r.json()))
+      .then((d) => d?.success && setUser(d.data))
+      .catch(() => {});
+  }, [router]);
 
-  if (!ready) {
-    return (
-      <div className="fixed inset-0 flex items-center justify-center bg-[#F8FAFC]">
-        <Loader2 className="animate-spin text-slate-400" size={22} />
-      </div>
-    );
+  async function handleSignOut() {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    router.replace("/login");
   }
 
-  const userName =
-    user?.first_name ||
-    user?.business_name ||
-    user?.email?.split("@")[0] ||
-    "User";
+  const userName = user?.first_name || user?.business_name || "Sam";
 
   return (
-    <ProfileGateProvider status={getProfileStatus(user)}>
-      <WorkflowsPage
-        userName={userName}
-        onExit={() => router.push("/dashboard")}
-        onNavigate={goTo}
-        onGoToPricing={() => goTo("My Subscription")}
-        onLinkPin={() => goTo("Linked Accounts")}
-      />
-
-      <SessionExpiryModal
-        show={showExpiry}
-        secondsLeft={secondsLeft}
-        extending={extending}
-        onSignOut={signOut}
-        onContinue={continueSession}
-      />
+    <ProfileGateProvider status="approved">
+      <div className="min-h-screen bg-[#F7F9F8] text-slate-800">
+        <Sidebar
+          user={user}
+          collapsed={collapsed}
+          setCollapsed={setCollapsed}
+          mobileOpen={mobileOpen}
+          setMobileOpen={setMobileOpen}
+          onSignOut={handleSignOut}
+        />
+        <div className={`min-h-screen transition-all duration-300 ${collapsed ? "lg:ml-[76px]" : "lg:ml-[260px]"}`}>
+          <header className="sticky top-0 z-30 flex h-14 items-center border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md sm:px-6">
+            <button onClick={() => setMobileOpen(true)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"><PanelLeft size={18} /></button>
+            <button onClick={() => setCollapsed(!collapsed)} className="hidden rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:block"><PanelLeft size={18} /></button>
+            <h2 className="ml-3 text-sm font-medium text-slate-700">Workflows</h2>
+          </header>
+          <main>
+            <WorkflowsPage userName={userName} />
+          </main>
+        </div>
+      </div>
     </ProfileGateProvider>
   );
 }
