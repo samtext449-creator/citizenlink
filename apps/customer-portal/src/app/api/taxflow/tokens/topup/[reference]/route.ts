@@ -49,7 +49,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ refere
     let payStatus: string | undefined
     let payData: any = null
     try {
-      const res = await fetch(`${PAY_BASE}/v1/kratax/reprint/status/${requestId}`, { cache: 'no-store' })
+      const res = await fetch(`${PAY_BASE}/v1/kratax/tokens/status/${requestId}`, { cache: 'no-store' })
       payData = await res.json().catch(() => ({}))
       payStatus = payData?.data?.status
     } catch {
@@ -104,3 +104,4 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ refere
     return NextResponse.json({ success: false }, { status: 500 })
   }
 }
+
