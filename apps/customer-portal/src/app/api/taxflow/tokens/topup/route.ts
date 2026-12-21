@@ -108,18 +108,14 @@ export async function POST(req: NextRequest) {
 
     let payRes: Response
     try {
-      payRes = await fetch(`${PAY_BASE}/v1/kratax/reprint/initiate`, {
+      payRes = await fetch(`${PAY_BASE}/v1/kratax/tokens/initiate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          fullName: 'Service Tokens Customer',
-          idOrPin: reference,
-          email,
-          whatsapp,
-          deliveryMethod: 'whatsapp',
-          paymentPhone: phoneRaw,
+          reference,
+          merchantId,
           amount: pkg.amount,
-          description: `TaxFlow ${pkg.tokens} service tokens`,
+          phone: phoneRaw,
         }),
       })
     } catch {
@@ -131,7 +127,7 @@ export async function POST(req: NextRequest) {
     }
 
     const payData = await payRes.json().catch(() => ({}))
-    const requestId = payData?.data?.request_id
+    const requestId = payData?.data?.transaction_id
 
     if (!payRes.ok || !payData?.success || !requestId) {
       await db.from('service_token_topups').update({ status: 'failed' }).eq('id', created.id)
@@ -164,3 +160,4 @@ export async function POST(req: NextRequest) {
     )
   }
 }
+
