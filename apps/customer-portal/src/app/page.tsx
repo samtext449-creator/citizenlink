@@ -105,9 +105,6 @@ export default function Taxflow() {
   const [isLoaded, setIsLoaded] = useState(false)
   const [isSupplierDrawerOpen, setIsSupplierDrawerOpen] = useState(false)
 
-  // Banner
-  const [showDowntimeBanner, setShowDowntimeBanner] = useState(true)
-
   // Location
   const [userLocation, setUserLocation] = useState<{ lat: number, lng: number } | null>(null)
   const [locationError, setLocationError] = useState('')
@@ -778,7 +775,6 @@ export default function Taxflow() {
 
     const whatsappNumber = normalizeKenyanPhone(reprintOnlyWhatsApp)
 
-    setReprintFlow('error'); setReprintOnlyError('KRA reprint is currently down due to iTax downtime.'); return; // DISABLED
     setReprintFlow('processing')
 
     try {
@@ -1040,7 +1036,7 @@ export default function Taxflow() {
     { title: 'Verify KRA Certificates and Licenses', desc: 'Verify Fake TCC and eTIMS Invoice', tag: 'NEW', color: 'bg-rose-50 border-rose-200', hover: 'hover:border-rose-400 hover:shadow-rose-100', onClick: () => setShowVerifyCertForm(true), isActive: true },
     { title: 'Tax Exemption Status', desc: 'Check if you are exempted from Income Tax', tag: 'NEW', color: 'bg-amber-50 border-amber-200', hover: 'hover:border-amber-400 hover:shadow-amber-100', onClick: () => setShowExemptionForm(true), isActive: true },
     { title: 'My Tax Station Office', desc: 'Find your assigned KRA tax station', tag: 'NEW', color: 'bg-teal-50 border-teal-200', hover: 'hover:border-teal-400 hover:shadow-teal-100', onClick: () => setShowStationForm(true), isActive: true },
-    { title: 'Request Kra Pin Certificate', desc: 'Temporarily unavailable due to iTax downtime', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Request KRA PIN Certificate - Down due to iTax downtime'); setShowComingSoon(true) }, isActive: false },
+    { title: 'Request Kra Pin Certificate', desc: 'Request and download your certificate', tag: 'NEW', color: 'bg-indigo-50 border-indigo-200', hover: 'hover:border-indigo-400 hover:shadow-indigo-100', onClick: () => { setLookupMode('pin'); setShowFindPINForm(true) }, isActive: true },
     { title: 'Check My Tax Compliance', desc: 'View your overall tax compliance', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Check My Tax Compliance'); setShowComingSoon(true) }, isActive: false },
     { title: 'Nil Tax Automation', desc: 'Automate your nil tax returns seamlessly', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Nil Tax Automation'); setShowComingSoon(true) }, isActive: false },
     { title: 'Landlord Tax Management', desc: 'Manage and file your rental income tax', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Landlord Tax Management'); setShowComingSoon(true) }, isActive: false },
@@ -1143,27 +1139,6 @@ export default function Taxflow() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#fafafa] font-sans selection:bg-blue-100 selection:text-blue-900">
-      {/* -------- DOWNTIME BANNER -------- */}
-      {showDowntimeBanner && (
-        <div className="w-full bg-amber-500 text-white">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertCircle className="h-4 w-4 flex-shrink-0" />
-              <p className="text-xs sm:text-sm font-medium truncate">
-                <span className="font-bold">Service Alert:</span> KRA reprint services are currently down due to iTax downtime. We are monitoring the situation and will update as soon as service is restored.
-              </p>
-            </div>
-            <button
-              onClick={() => setShowDowntimeBanner(false)}
-              aria-label="Dismiss banner"
-              className="flex-shrink-0 p-1 rounded-full hover:bg-amber-600 transition-colors"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* -------- HEADER (shared component) -------- */}
       <Navbar onSearchClick={() => setShowCheckStatus(true)} />
 
@@ -1438,7 +1413,7 @@ export default function Taxflow() {
               <MapPin className="h-7 w-7 sm:h-8 sm:w-8 text-blue-600" />
             </div>
             <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Find Nearest Cyber/Print Point</h2>
-            <p className="text-sm sm:text-base text-slate-500 mt-2">Locate cybercafÃ©s or print shops near your current location</p>
+            <p className="text-sm sm:text-base text-slate-500 mt-2">Locate cybercafés or print shops near your current location</p>
           </div>
 
           {isLocating ? (
@@ -1468,7 +1443,7 @@ export default function Taxflow() {
               </div>
 
               <div className="space-y-3">
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Nearby CybercafÃ©s &amp; Print Points</p>
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Nearby Cybercafés &amp; Print Points</p>
                 {[
                   { name: 'Cyber Hub Kenya', dist: '0.3 km', address: 'Tom Mboya Street' },
                   { name: 'Digital Point Cyber', dist: '0.8 km', address: 'Moi Avenue' },
@@ -1496,7 +1471,7 @@ export default function Taxflow() {
             </div>
           ) : (
             <div className="text-center py-8">
-              <p className="text-slate-500 mb-4">Click the button below to find cybercafÃ©s or print points near you.</p>
+              <p className="text-slate-500 mb-4">Click the button below to find cybercafés or print points near you.</p>
               <button onClick={handleFindNearestCyber} className="bg-[#0a2540] text-white px-8 py-4 rounded-xl font-semibold hover:bg-[#112d4e] transition-all text-base sm:text-lg shadow-lg">
                 Locate Me
               </button>
@@ -2453,7 +2428,7 @@ export default function Taxflow() {
                     </div>
                   </div>
 
-                  {false && reprintFlow === 'idle' && isReprintWindowOpen() && (
+                  {reprintFlow === 'idle' && isReprintWindowOpen() && (
                     <button
                       onClick={handleGoToReprint}
                       className="w-full bg-white border border-emerald-500 text-emerald-700 font-semibold text-sm py-3 rounded-xl hover:bg-emerald-50 transition-all flex items-center justify-center gap-2 shadow-sm"
