@@ -3,11 +3,14 @@
 import { useState, useRef, useEffect } from "react";
 import { Loader2, X, Coins, CheckCircle2, AlertCircle } from "lucide-react";
 
+// price × 2 = tokens
 const PACKAGES = [
-  { tokens: 100, price: 10 },
-  { tokens: 50, price: 450 },
-  { tokens: 100, price: 800 },
-  { tokens: 500, price: 3500 },
+  { id: "p25",   tokens: 50,   price: 25 },
+  { id: "p50",   tokens: 100,  price: 50 },
+  { id: "p100",  tokens: 200,  price: 100 },
+  { id: "p250",  tokens: 500,  price: 250 },
+  { id: "p500",  tokens: 1000, price: 500 },
+  { id: "p1000", tokens: 2000, price: 1000 },
 ];
 
 type Flow = "idle" | "initiating" | "pending" | "success" | "error";
@@ -67,7 +70,7 @@ export default function TokenTopUpModal({
       const res = await fetch("/api/taxflow/tokens/topup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ package: String(selected.tokens), phone }),
+        body: JSON.stringify({ package: selected.id, phone }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data?.error?.message || "Could not initiate payment");
@@ -107,10 +110,10 @@ export default function TokenTopUpModal({
 
             <div className="mt-5 grid grid-cols-2 gap-3">
               {PACKAGES.map((p) => {
-                const on = selected.tokens === p.tokens;
+                const on = selected.id === p.id;
                 return (
                   <button
-                    key={p.tokens}
+                    key={p.id}
                     disabled={busy}
                     onClick={() => setSelected(p)}
                     className={`rounded-xl border p-3 text-left transition disabled:opacity-60 ${on ? "border-[#0B1B36] bg-slate-50" : "border-slate-200 hover:border-slate-300"}`}

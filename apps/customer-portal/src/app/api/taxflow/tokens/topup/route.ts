@@ -10,11 +10,14 @@ const PAY_BASE =
   process.env.NEXT_PUBLIC_XECOFLOW_PAY_URL ||
   'https://xecoflow-pay.onrender.com'
 
+// price × 2 = tokens
 const PACKAGES: Record<string, { tokens: number; amount: number }> = {
-  '10':  { tokens: 10,  amount: 100 },
-  '50':  { tokens: 50,  amount: 450 },
-  '100': { tokens: 100, amount: 800 },
-  '500': { tokens: 500, amount: 3500 },
+  p25:   { tokens: 50,   amount: 25 },
+  p50:   { tokens: 100,  amount: 50 },
+  p100:  { tokens: 200,  amount: 100 },
+  p250:  { tokens: 500,  amount: 250 },
+  p500:  { tokens: 1000, amount: 500 },
+  p1000: { tokens: 2000, amount: 1000 },
 }
 
 function normalizeKenyanPhone(input: string): string {
@@ -60,7 +63,7 @@ export async function POST(req: NextRequest) {
     const merchantId = ident.id
 
     const body = await req.json().catch(() => ({}))
-    const pkgKey = String(body.package ?? body.tokens ?? '')
+    const pkgKey = String(body.package ?? '')
     const pkg = PACKAGES[pkgKey]
     if (!pkg) {
       return NextResponse.json(
@@ -132,6 +135,7 @@ export async function POST(req: NextRequest) {
 
     if (!payRes.ok || !payData?.success || !requestId) {
       await db.from('service_token_topups').update({ status: 'failed' }).eq('id', created.id)
+      console.error('[topup] pay service rejected', payRes.status, JSON.stringify(payData).slice(0, 400))
       return NextResponse.json(
         { success: false, error: { code: 'PAY_FAILED', message: payData?.error?.message || 'Payment could not be initiated.' } },
         { status: 502 }
