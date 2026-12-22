@@ -403,7 +403,7 @@ export default function Taxflow() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          kraPin: cleanPin,
+          KRAPIN: cleanPin,
         }),
       })
 
@@ -452,7 +452,7 @@ export default function Taxflow() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          kraPin: cleanPin,
+          KRAPIN: cleanPin,
         }),
       })
 
@@ -612,7 +612,7 @@ export default function Taxflow() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          kraPin: cleanPin,
+          KRAPIN: cleanPin,
         }),
       })
 
