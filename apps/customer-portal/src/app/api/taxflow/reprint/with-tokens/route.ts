@@ -7,20 +7,30 @@ export const dynamic = 'force-dynamic'
 
 const TOKEN_COST = 19
 
+// TEMPORARY: shows the engine's reply in the popup. Set to false once it works.
+const SHOW_ENGINE_ERROR = true
+
+function fail(status: number, code: string, message: string) {
+  return NextResponse.json({ success: false, error: { code, message } }, { status })
+}
+
 export async function POST(req: NextRequest) {
   try {
     const dbUrl = process.env.SUPABASE_URL
     const dbKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-    const payBase = process.env.XECOFLOW_PAY_URL || 'https://xecoflow-pay.onrender.com'
+    const payBase = (process.env.XECOFLOW_PAY_URL || 'https://xecoflow-pay.onrender.com').replace(/\/+$/, '')
     const engineSecret = process.env.KRATAX_TOKEN_SECRET || ''
 
-    if (!dbUrl || !dbKey) return NextResponse.json({ success: false }, { status: 500 })
+    if (!dbUrl || !dbKey || !engineSecret) {
+      console.error('[with-tokens] missing env', { dbUrl: !!dbUrl, dbKey: !!dbKey, engineSecret: !!engineSecret })
+      return fail(500, 'CONFIG_ERROR', 'Token payment is unavailable.')
+    }
 
     const body = await req.json()
     const { token, email, kraPin, whatsapp } = body || {}
 
     if (!token || !email || !kraPin || !whatsapp) {
-      return NextResponse.json({ success: false, error: { code: 'INVALID_REQUEST', message: 'All fields are required.' } }, { status: 400 })
+      return fail(400, 'INVALID_REQUEST', 'All fields are required.')
     }
 
     const db = createClient(dbUrl, dbKey)
@@ -33,7 +43,7 @@ export async function POST(req: NextRequest) {
       .maybeSingle()
 
     if (!tokenRow || !tokenRow.is_active) {
-      return NextResponse.json({ success: false, error: { code: 'INVALID_TOKEN', message: 'Invalid or inactive token ID.' } }, { status: 404 })
+      return fail(404, 'INVALID_TOKEN', 'Invalid or inactive token ID.')
     }
     const merchantId = String(tokenRow.merchant_id)
 
@@ -45,105 +55,97 @@ export async function POST(req: NextRequest) {
 
     const balance = Number(balRow?.balance ?? 0)
     if (balance < TOKEN_COST) {
-      return NextResponse.json({
-        success: false,
-        error: { code: 'INSUFFICIENT_TOKENS', message: `You need ${TOKEN_COST} tokens. You have ${balance.toFixed(2)}.` },
-        tokens: { balance, cost: TOKEN_COST },
-      }, { status: 402 })
+      return fail(402, 'INSUFFICIENT_TOKENS', 'Not enough tokens. Please top up.')
     }
 
     const charged = await db.rpc('adjust_tokens', { p_merchant: merchantId, p_delta: -TOKEN_COST })
     if (charged.error || charged.data === null) {
-      return NextResponse.json({ success: false, error: { code: 'TOKEN_ERROR', message: 'Could not deduct tokens.' } }, { status: 500 })
+      console.error('[with-tokens] deduction failed', charged.error)
+      return fail(500, 'TOKEN_ERROR', 'Could not deduct tokens.')
     }
     const newBalance = Number(charged.data)
-
-    // ─── Write the DEDUCTION row immediately (we already deducted) ───
     const ref = `user-token:${tokenUp}-${Date.now()}`
-    await db.from('service_token_transactions').insert([{
-      merchant_id: merchantId,
-      amount: -TOKEN_COST,
-      type: 'deduction',
-      balance_after: newBalance,
-      service: 'reprint_certificate',
-      reference: ref,
-      description: 'Token-paid KRA PIN certificate reprint',
-    }])
 
-    // ─── Call kratax-engine reprint with paymentMethod='tokens' + secret header ──
+    const ledger = (type: 'deduction' | 'refund', amount: number, balanceAfter: number, description: string) =>
+      db.from('service_token_transactions').insert([{
+        merchant_id: merchantId,
+        amount,
+        type,
+        balance_after: balanceAfter,
+        service: 'reprint_certificate',
+        reference: ref,
+        description,
+      }])
+
+    await ledger('deduction', -TOKEN_COST, newBalance, 'Token-paid KRA PIN certificate reprint')
+
+    const refund = async (reason: string) => {
+      const back = await db.rpc('adjust_tokens', { p_merchant: merchantId, p_delta: TOKEN_COST })
+      if (back.error) {
+        console.error('[with-tokens] REFUND FAILED', { ref, merchantId, error: back.error })
+        return false
+      }
+      await ledger('refund', TOKEN_COST, Number(back.data), reason)
+      return true
+    }
+
     let payRes: Response
+    let raw = ''
     try {
       payRes = await fetch(`${payBase}/v1/kratax/reprint/initiate`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-token-pay-secret': engineSecret,   // ← secret header required by engine
+          'x-token-pay-secret': engineSecret,
         },
         body: JSON.stringify({
           fullName: 'KRA PIN Customer',
-          idOrPin: kraPin.trim().toUpperCase(),
-          email: email.trim(),
+          idOrPin: String(kraPin).trim().toUpperCase(),
+          email: String(email).trim(),
           whatsapp,
           deliveryMethod: 'whatsapp',
           paymentMethod: 'tokens',
         }),
       })
+      raw = await payRes.text()
     } catch (err) {
-      // ─── Refund + matching ledger row ──────────────────────
-      await db.rpc('adjust_tokens', { p_merchant: merchantId, p_delta: TOKEN_COST })
-      await db.from('service_token_transactions').insert([{
-        merchant_id: merchantId,
-        amount: TOKEN_COST,
-        type: 'refund',
-        balance_after: balance,
-        service: 'reprint_certificate',
-        reference: ref,
-        description: 'Refund for failed token-paid reprint (network)',
-      }])
-      return NextResponse.json({ success: false, error: { code: 'BACKEND_UNREACHABLE', message: 'Could not reach the reprint service. Your tokens were refunded.' } }, { status: 502 })
+      console.error('[with-tokens] engine unreachable', payBase, err)
+      const ok = await refund('Refund for failed token-paid reprint (network)')
+      return fail(502, 'BACKEND_UNREACHABLE', ok
+        ? 'Could not reach the reprint service. Your tokens were refunded.'
+        : 'Could not reach the reprint service. Contact support about your tokens.')
     }
 
-    const raw = await payRes.text()
     let payData: any = {}
     try { payData = JSON.parse(raw) } catch {}
+
     if (!payRes.ok || !payData?.success) {
-      // ─── Refund + matching ledger row ──────────────────────
-      await db.rpc('adjust_tokens', { p_merchant: merchantId, p_delta: TOKEN_COST })
-      await db.from('service_token_transactions').insert([{
-        merchant_id: merchantId,
-        amount: TOKEN_COST,
-        type: 'refund',
-        balance_after: balance,
-        service: 'reprint_certificate',
-        reference: ref,
-        description: 'Refund for failed token-paid reprint',
-      }])
-      console.error('[with-tokens] initiate failed', payRes.status, raw.slice(0, 500))
-      return NextResponse.json({
-        success: false,
-        error: payData?.error || { code: 'REPRINT_FAILED', message: 'Could not process reprint. Tokens refunded.' },
-      }, { status: 502 })
+      console.error('[with-tokens] initiate failed', payRes.status, payBase, raw.slice(0, 500))
+      const ok = await refund('Refund for failed token-paid reprint')
+      const friendly = ok
+        ? 'Could not process reprint. Tokens refunded.'
+        : 'Could not process reprint. Contact support about your tokens.'
+      const detail = `Engine ${payRes.status} from ${payBase}: ${payData?.error?.message || raw.slice(0, 150)}`
+      return fail(502, 'REPRINT_FAILED', SHOW_ENGINE_ERROR ? detail : friendly)
     }
 
-    // ─── Update token usage ───────────────────────────────
     await db
       .from('user_tokens')
       .update({
         last_used_at: new Date().toISOString(),
-        used_count: (tokenRow as any).used_count ? (tokenRow as any).used_count + 1 : 1,
+        used_count: Number((tokenRow as any).used_count || 0) + 1,
       })
       .eq('token', tokenUp)
 
     return NextResponse.json({
       success: true,
       requestId: payData?.data?.request_id || null,
-      balance: newBalance,
       charged: TOKEN_COST,
       whatsapp,
-      message: `Request sent. You'll receive the certificate on ${whatsapp}. ${TOKEN_COST} tokens deducted.`,
+      message: `Request sent. You'll receive the certificate on ${whatsapp}.`,
     })
   } catch (e) {
     console.error('[reprint-with-tokens]', e)
-    return NextResponse.json({ success: false, error: { code: 'PORTAL_ERROR', message: 'Something went wrong.' } }, { status: 500 })
+    return fail(500, 'PORTAL_ERROR', 'Something went wrong.')
   }
 }
