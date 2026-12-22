@@ -197,7 +197,6 @@ export default function Taxflow() {
   } | null>(null)
 
   // --- Pay with Tokens state ---
-  const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [tokenPayOpen, setTokenPayOpen] = useState(false)
   const [tokenInput, setTokenInput] = useState('')
   const [tokenPayEmail, setTokenPayEmail] = useState('')
@@ -230,13 +229,6 @@ export default function Taxflow() {
 
   // Forms
   const [paymentData, setPaymentData] = useState({ phoneNumber: '', amount: REPRINT_FEE })
-
-  // Show "Pay with Tokens" only to logged-in users
-  useEffect(() => {
-    fetch('/api/auth/me', { cache: 'no-store' })
-      .then((r) => setIsLoggedIn(r.ok))
-      .catch(() => setIsLoggedIn(false))
-  }, [])
 
   // Cleanup on unmount
   useEffect(
@@ -2485,8 +2477,7 @@ export default function Taxflow() {
                   )}
                 </button>
 
-                {isLoggedIn && (
-                  <button
+                <button
                     type="button"
                     onClick={openTokenPay}
                     disabled={isPaymentBusy || reprintFlow === 'success'}
@@ -2494,23 +2485,7 @@ export default function Taxflow() {
                   >
                     Pay with Tokens ({TOKEN_REPRINT_COST} tokens)
                   </button>
-                )}
               </form>
-              {/* Pay with Tokens — only for logged-in users */}
-              {isLoggedIn && (
-                <button
-                  type="button"
-                  onClick={openTokenPay}
-                  disabled={isPaymentBusy || reprintFlow === 'success'}
-                  className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-3 ${
-                    isPaymentBusy || reprintFlow === 'success'
-                      ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                      : 'bg-amber-500 hover:bg-amber-600 text-white shadow-md'
-                  }`}
-                >
-                  Pay with Tokens ({TOKEN_REPRINT_COST} tokens)
-                </button>
-              )}
             </>
           )}
 
@@ -2583,95 +2558,6 @@ export default function Taxflow() {
       )}
 
       
-      {/* ─── PAY WITH TOKENS MODAL ─────────────────────────── */}
-      {tokenPayOpen && (
-        <ModalOverlay onClose={() => { setTokenPayOpen(false); setTokenPaySuccess(null); }} size="large">
-          {!tokenPaySuccess ? (
-            <div>
-              <div className="text-center mb-6">
-                <div className="bg-amber-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-amber-100">
-                  <ShieldCheck className="h-7 w-7 sm:h-8 sm:w-8 text-amber-600" />
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Pay with Tokens</h2>
-                <p className="text-sm sm:text-base text-slate-500 mt-1">Use your Service Tokens to request the certificate.</p>
-              </div>
-
-              {tokenPayError && (
-                <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                  <p className="text-sm text-red-700">{tokenPayError}</p>
-                </div>
-              )}
-
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                    Email Address <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="email"
-                    value={tokenPayEmail}
-                    onChange={(e) => setTokenPayEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                    Token ID <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={tokenInput}
-                    onChange={(e) => setTokenInput(e.target.value.toUpperCase())}
-                    onBlur={validateTokenId}
-                    placeholder="TKX3647N"
-                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-sm font-mono uppercase"
-                  />
-                  {tokenChecking && <p className="mt-1.5 text-xs text-slate-500">Validating…</p>}
-                  {tokenBalance !== null && (
-                    <p className="mt-1.5 text-xs text-emerald-700">
-                      ✓ Valid token · Balance: <strong>{tokenBalance.toFixed(2)}</strong> tokens
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-4 bg-amber-50 rounded-xl p-3 border border-amber-200 flex items-center justify-between">
-                <span className="text-xs font-semibold text-amber-800">Cost</span>
-                <span className="text-sm font-bold text-amber-900">{TOKEN_REPRINT_COST} tokens</span>
-              </div>
-
-              <button
-                onClick={handlePayWithTokens}
-                disabled={tokenPaying}
-                className="mt-5 w-full rounded-xl bg-[#0a2540] hover:bg-[#112d4e] text-white font-semibold py-3.5 transition disabled:opacity-50"
-              >
-                {tokenPaying ? 'Processing…' : `Pay ${TOKEN_REPRINT_COST} Tokens & Request Certificate`}
-              </button>
-            </div>
-          ) : (
-            <div className="text-center py-4">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                <CheckCircle className="w-8 h-8" />
-              </div>
-              <h3 className="mt-4 text-lg font-bold text-slate-900">Request Sent</h3>
-              <p className="mt-2 text-sm text-slate-600">
-                Your KRA PIN certificate will be sent to <strong>{tokenPaySuccess.whatsapp}</strong>.
-              </p>
-              <div className="mt-4 bg-amber-50 rounded-xl p-3 border border-amber-200 inline-block">
-                <p className="text-sm font-semibold text-amber-900">−{tokenPaySuccess.amount} tokens{tokenPaySuccess.balance !== null ? ` · New balance: ${tokenPaySuccess.balance.toFixed(2)}` : ''}</p>
-              </div>
-              <button
-                onClick={() => { setTokenPayOpen(false); setTokenPaySuccess(null); setTokenInput(''); setTokenBalance(null); }}
-                className="mt-6 w-full rounded-xl bg-[#0a2540] text-white font-semibold py-3.5"
-              >
-                Done
-              </button>
-            </div>
-          )}
-        </ModalOverlay>
-      )}
       <PaymentStatusModal
         flow={reprintFlow}
         amount={REPRINT_FEE}
