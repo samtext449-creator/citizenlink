@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
   try {
     const dbUrl = process.env.SUPABASE_URL
     const dbKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-    const payBase = (process.env.XECOFLOW_PAY_URL || 'https://xecoflow-pay.onrender.com').replace(/\/+$/, '')
+    const payBase = (process.env.XECOFLOW_PAY_URL || 'https://xecoflow-pay-lgb7.onrender.com').replace(/\/+$/, '')
     const engineSecret = process.env.KRATAX_TOKEN_SECRET || ''
 
     if (!dbUrl || !dbKey || !engineSecret) {
