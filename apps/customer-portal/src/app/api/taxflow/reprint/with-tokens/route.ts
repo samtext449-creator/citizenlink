@@ -1,17 +1,19 @@
-// src/app/api/taxflow/reprint/with-tokens/route.ts
+﻿// src/app/api/taxflow/reprint/with-tokens/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const TOKEN_COST = 19   // ← your chosen cost
+const TOKEN_COST = 19
 
 export async function POST(req: NextRequest) {
   try {
     const dbUrl = process.env.SUPABASE_URL
     const dbKey = process.env.SUPABASE_SERVICE_ROLE_KEY
     const payBase = process.env.XECOFLOW_PAY_URL || 'https://xecoflow-pay.onrender.com'
+    const engineSecret = process.env.KRATAX_TOKEN_SECRET || ''
+
     if (!dbUrl || !dbKey) return NextResponse.json({ success: false }, { status: 500 })
 
     const body = await req.json()
@@ -24,10 +26,9 @@ export async function POST(req: NextRequest) {
     const db = createClient(dbUrl, dbKey)
     const tokenUp = String(token).toUpperCase()
 
-    // 1) resolve token → merchant
     const { data: tokenRow } = await db
       .from('user_tokens')
-      .select('merchant_id, is_active')
+      .select('merchant_id, is_active, used_count')
       .eq('token', tokenUp)
       .maybeSingle()
 
@@ -36,7 +37,6 @@ export async function POST(req: NextRequest) {
     }
     const merchantId = String(tokenRow.merchant_id)
 
-    // 2) check balance
     const { data: balRow } = await db
       .from('service_tokens')
       .select('balance')
@@ -52,38 +52,44 @@ export async function POST(req: NextRequest) {
       }, { status: 402 })
     }
 
-    // 3) deduct
     const charged = await db.rpc('adjust_tokens', { p_merchant: merchantId, p_delta: -TOKEN_COST })
     if (charged.error || charged.data === null) {
       return NextResponse.json({ success: false, error: { code: 'TOKEN_ERROR', message: 'Could not deduct tokens.' } }, { status: 500 })
     }
     const newBalance = Number(charged.data)
 
-    // 4) call kratax reprint with paymentMethod='tokens'
+    // ─── Write the DEDUCTION row immediately (we already deducted) ───
+    const ref = `user-token:${tokenUp}-${Date.now()}`
+    await db.from('service_token_transactions').insert([{
+      merchant_id: merchantId,
+      amount: -TOKEN_COST,
+      type: 'deduction',
+      balance_after: newBalance,
+      service: 'reprint_certificate',
+      reference: ref,
+      description: 'Token-paid KRA PIN certificate reprint',
+    }])
+
+    // ─── Call kratax-engine reprint with paymentMethod='tokens' + secret header ──
     let payRes: Response
     try {
       payRes = await fetch(`${payBase}/v1/kratax/reprint/initiate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-token-pay-secret': engineSecret,   // ← secret header required by engine
+        },
         body: JSON.stringify({
           fullName: 'KRA PIN Customer',
           idOrPin: kraPin.trim().toUpperCase(),
           email: email.trim(),
           whatsapp,
           deliveryMethod: 'whatsapp',
-          paymentMethod: 'tokens',   // ← new flag (kratax-engine must honour it)
+          paymentMethod: 'tokens',
         }),
       })
-    } catch {
-      // refund on network error
-      await db.rpc('adjust_tokens', { p_merchant: merchantId, p_delta: TOKEN_COST })
-      return NextResponse.json({ success: false, error: { code: 'BACKEND_UNREACHABLE', message: 'Could not reach the reprint service. Your tokens were refunded.' } }, { status: 502 })
-    }
-
-    const payData = await payRes.json().catch(() => ({}))
-
-    if (!payRes.ok || !payData?.success) {
-      // refund
+    } catch (err) {
+      // ─── Refund + matching ledger row ──────────────────────
       await db.rpc('adjust_tokens', { p_merchant: merchantId, p_delta: TOKEN_COST })
       await db.from('service_token_transactions').insert([{
         merchant_id: merchantId,
@@ -91,23 +97,35 @@ export async function POST(req: NextRequest) {
         type: 'refund',
         balance_after: balance,
         service: 'reprint_certificate',
-        reference: `reprint-token-${Date.now()}`,
-        description: 'Refund for failed token-paid reprint',
+        reference: ref,
+        description: 'Refund for failed token-paid reprint (network)',
       }])
-      return NextResponse.json({ success: false, error: payData?.error || { code: 'REPRINT_FAILED', message: 'Could not process reprint. Tokens refunded.' } }, { status: 502 })
+      return NextResponse.json({ success: false, error: { code: 'BACKEND_UNREACHABLE', message: 'Could not reach the reprint service. Your tokens were refunded.' } }, { status: 502 })
     }
 
-    // 5) ledger row + counter
-    await db.from('service_token_transactions').insert([{
-      merchant_id: merchantId,
-      amount: -TOKEN_COST,
-      type: 'deduction',
-      balance_after: newBalance,
-      service: 'reprint_certificate',
-      reference: `user-token:${tokenUp}`,
-      description: `Token-paid KRA PIN certificate reprint`,
-    }])
+    const raw = await payRes.text()
+    let payData: any = {}
+    try { payData = JSON.parse(raw) } catch {}
+    if (!payRes.ok || !payData?.success) {
+      // ─── Refund + matching ledger row ──────────────────────
+      await db.rpc('adjust_tokens', { p_merchant: merchantId, p_delta: TOKEN_COST })
+      await db.from('service_token_transactions').insert([{
+        merchant_id: merchantId,
+        amount: TOKEN_COST,
+        type: 'refund',
+        balance_after: balance,
+        service: 'reprint_certificate',
+        reference: ref,
+        description: 'Refund for failed token-paid reprint',
+      }])
+      console.error('[with-tokens] initiate failed', payRes.status, raw.slice(0, 500))
+      return NextResponse.json({
+        success: false,
+        error: payData?.error || { code: 'REPRINT_FAILED', message: 'Could not process reprint. Tokens refunded.' },
+      }, { status: 502 })
+    }
 
+    // ─── Update token usage ───────────────────────────────
     await db
       .from('user_tokens')
       .update({

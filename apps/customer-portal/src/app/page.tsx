@@ -199,10 +199,6 @@ export default function Taxflow() {
   // --- Pay with Tokens state ---
   const [tokenPayOpen, setTokenPayOpen] = useState(false)
   const [tokenInput, setTokenInput] = useState('')
-  const [tokenPayEmail, setTokenPayEmail] = useState('')
-  const [tokenPayWhatsApp, setTokenPayWhatsApp] = useState('')
-  const [tokenPayPin, setTokenPayPin] = useState('')
-  const [tokenBalance, setTokenBalance] = useState<number | null>(null)
   const [tokenChecking, setTokenChecking] = useState(false)
   const [tokenPaying, setTokenPaying] = useState(false)
   const [tokenPayError, setTokenPayError] = useState('')
@@ -913,56 +909,38 @@ export default function Taxflow() {
   const openTokenPay = () => {
     setTokenPayError('')
     setTokenPaySuccess(null)
-    setTokenPayPin(pinId.trim().toUpperCase())
-    setTokenPayEmail(reprintOnlyEmail.trim())
-    setTokenPayWhatsApp(reprintOnlyWhatsApp.trim())
     setTokenInput('')
-    setTokenBalance(null)
+    if (pinId.trim().length < 10) return setTokenPayError('Enter a valid KRA PIN above.')
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reprintOnlyEmail.trim())) return setTokenPayError('Enter a valid email address above.')
+    if (reprintOnlyWhatsApp.replace(/\D/g, '').length < 9) return setTokenPayError('Enter a valid WhatsApp number above.')
     setTokenPayOpen(true)
   }
 
-  const validateTokenId = async () => {
-    const t = tokenInput.trim().toUpperCase()
-    if (!t) return
-    setTokenChecking(true)
-    setTokenPayError('')
-    try {
-      const res = await fetch(`/api/taxflow/user-token/${encodeURIComponent(t)}`, { cache: 'no-store' })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data.success) {
-        setTokenBalance(null)
-        setTokenPayError(data?.error?.message || 'Invalid token ID.')
-      } else {
-        setTokenBalance(Number(data.balance ?? 0))
-      }
-    } catch {
-      setTokenPayError('Could not validate token. Try again.')
-    } finally {
-      setTokenChecking(false)
-    }
-  }
-
+  // Validates the Token ID, then sends the request
   const handlePayWithTokens = async () => {
-    if (tokenPaying) return
-    setTokenPayError('')
+    if (tokenChecking || tokenPaying) return
     const t = tokenInput.trim().toUpperCase()
     if (!t) return setTokenPayError('Enter your Token ID.')
-    if (tokenPayPin.trim().length < 10) return setTokenPayError('Enter a valid KRA PIN.')
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(tokenPayEmail.trim())) return setTokenPayError('Enter a valid email address.')
-    if (tokenPayWhatsApp.replace(/\D/g, '').length < 9) return setTokenPayError('Enter a valid WhatsApp number.')
-    if (tokenBalance !== null && tokenBalance < TOKEN_REPRINT_COST) {
-      return setTokenPayError(`You have ${tokenBalance.toFixed(2)} tokens. Need ${TOKEN_REPRINT_COST}. Please top up.`)
-    }
-    setTokenPaying(true)
+    setTokenPayError('')
+    setTokenChecking(true)
+    let sending = false
     try {
+      const check = await fetch(`/api/taxflow/user-token/${encodeURIComponent(t)}`, { cache: 'no-store' })
+      const checked = await check.json().catch(() => ({}))
+      if (!check.ok || !checked.success) {
+        setTokenPayError(checked?.error?.message || 'Invalid Token ID.')
+        return
+      }
+      sending = true
+      setTokenPaying(true)
       const res = await fetch('/api/taxflow/reprint/with-tokens', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           token: t,
-          email: tokenPayEmail.trim(),
-          kraPin: tokenPayPin.trim().toUpperCase(),
-          whatsapp: normalizeKenyanPhone(tokenPayWhatsApp),
+          email: reprintOnlyEmail.trim(),
+          kraPin: pinId.trim().toUpperCase(),
+          whatsapp: normalizeKenyanPhone(reprintOnlyWhatsApp),
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -972,12 +950,13 @@ export default function Taxflow() {
       }
       setTokenPaySuccess({
         amount: Number(data.charged ?? TOKEN_REPRINT_COST),
-        balance: data.balance != null ? Number(data.balance) : null,
-        whatsapp: data.whatsapp || tokenPayWhatsApp.trim(),
+        balance: null,
+        whatsapp: data.whatsapp || reprintOnlyWhatsApp.trim(),
       })
     } catch {
-      setTokenPayError('Network error. Check your token balance before trying again.')
+      setTokenPayError(sending ? 'Network error. Contact support before trying again.' : 'Could not validate the Token ID. Try again.')
     } finally {
+      setTokenChecking(false)
       setTokenPaying(false)
     }
   }
@@ -2485,6 +2464,7 @@ export default function Taxflow() {
                   >
                     Pay with Tokens ({TOKEN_REPRINT_COST} tokens)
                   </button>
+                {!tokenPayOpen && tokenPayError && <p className="text-sm text-red-700">{tokenPayError}</p>}
               </form>
             </>
           )}
@@ -2497,47 +2477,30 @@ export default function Taxflow() {
         </ModalOverlay>
       )}
       {tokenPayOpen && (
-        <ModalOverlay onClose={() => setTokenPayOpen(false)} size="large">
+        <ModalOverlay onClose={() => setTokenPayOpen(false)}>
           {!tokenPaySuccess ? (
             <div className="space-y-4">
               <h2 className="text-2xl font-bold text-[#0a2540] text-center">Pay with Tokens</h2>
               {tokenPayError && (
                 <p className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-700">{tokenPayError}</p>
               )}
-              {[
-                { label: 'KRA PIN', value: tokenPayPin, set: (v: string) => setTokenPayPin(v.toUpperCase()) },
-                { label: 'Email Address', value: tokenPayEmail, set: setTokenPayEmail },
-                { label: 'WhatsApp Number', value: tokenPayWhatsApp, set: setTokenPayWhatsApp },
-              ].map((field) => (
-                <label key={field.label} className="block text-sm font-semibold text-slate-800">
-                  {field.label}
-                  <input
-                    value={field.value}
-                    onChange={(e) => field.set(e.target.value)}
-                    className="mt-1.5 w-full border border-slate-300 rounded-xl px-4 py-3 text-sm font-normal"
-                  />
-                </label>
-              ))}
               <label className="block text-sm font-semibold text-slate-800">
                 Token ID
                 <input
                   value={tokenInput}
-                  onChange={(e) => { setTokenInput(e.target.value.toUpperCase()); setTokenBalance(null) }}
-                  onBlur={validateTokenId}
+                  onChange={(e) => { setTokenInput(e.target.value.toUpperCase()); setTokenPayError('') }}
+                  disabled={tokenChecking}
                   className="mt-1.5 w-full border border-slate-300 rounded-xl px-4 py-3 text-sm font-mono uppercase"
                 />
               </label>
-              {tokenChecking && <p className="text-xs text-slate-500">Validating...</p>}
-              {tokenBalance !== null && (
-                <p className="text-xs text-emerald-700">Balance: {tokenBalance.toFixed(2)} tokens</p>
-              )}
+              {tokenPaying && <p className="text-sm text-emerald-700">Token ID validated. Sending request...</p>}
               <button
                 type="button"
                 onClick={handlePayWithTokens}
-                disabled={tokenPaying}
+                disabled={tokenChecking || tokenPaying}
                 className="w-full rounded-xl bg-[#0a2540] text-white font-semibold py-3.5 disabled:opacity-50"
               >
-                {tokenPaying ? 'Processing...' : `Pay ${TOKEN_REPRINT_COST} Tokens`}
+                {tokenPaying ? 'Sending...' : tokenChecking ? 'Validating...' : `Pay ${TOKEN_REPRINT_COST} Tokens`}
               </button>
             </div>
           ) : (
@@ -2545,10 +2508,6 @@ export default function Taxflow() {
               <CheckCircle className="w-10 h-10 text-emerald-600 mx-auto" />
               <h3 className="text-lg font-bold text-slate-900">Request Sent</h3>
               <p className="text-sm text-slate-600">Your certificate will be sent to {tokenPaySuccess.whatsapp}.</p>
-              <p className="text-sm font-semibold text-amber-900">
-                Charged {tokenPaySuccess.amount} tokens
-                {tokenPaySuccess.balance !== null && `. New balance: ${tokenPaySuccess.balance.toFixed(2)}`}
-              </p>
               <button type="button" onClick={() => setTokenPayOpen(false)} className="w-full rounded-xl bg-[#0a2540] text-white font-semibold py-3.5">
                 Done
               </button>
@@ -2557,7 +2516,6 @@ export default function Taxflow() {
         </ModalOverlay>
       )}
 
-      
       <PaymentStatusModal
         flow={reprintFlow}
         amount={REPRINT_FEE}
