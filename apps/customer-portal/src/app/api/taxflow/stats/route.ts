@@ -1,4 +1,4 @@
-﻿// src/app/api/taxflow/stats/route.ts
+// src/app/api/taxflow/stats/route.ts
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
@@ -21,8 +21,6 @@ export async function GET() {
       return NextResponse.json({ success: false }, { status: 401 });
     }
 
-    // Ask the auth backend who this is. It verifies the session properly,
-    // so we never trust an unverified token with a service-role database key.
     const meRes = await fetch(`${backendUrl}/v1/auth/taxflow/me`, {
       method: 'GET',
       headers: { Cookie: `xeco_session=${sessionCookie}` },
@@ -38,10 +36,9 @@ export async function GET() {
       return NextResponse.json({ success: false }, { status: 401 });
     }
 
-    // Created inside the handler so the build doesn't need the env vars
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    // 1. Count linked KRA accounts for this user
+    // 1. Linked KRA accounts count
     const { count: linkedAccountsCount, error: linkError } = await supabase
       .from('taxpayer_authorizations')
       .select('id, taxpayer_profiles!inner ( user_id )', { count: 'exact', head: true })
@@ -52,7 +49,7 @@ export async function GET() {
       console.error('Stats link count error:', linkError.message);
     }
 
-    // 2. Read service token balance for this merchant
+    // 2. Service token balance
     const { data: tokenRow, error: tokenError } = await supabase
       .from('service_tokens')
       .select('balance')
@@ -65,7 +62,17 @@ export async function GET() {
 
     const serviceTokens = Number(tokenRow?.balance ?? 0);
 
-    // 3 and 4: placeholders until the Workflows and Submissions tables exist
+    // 3. User token ID (for the "Token ID" card)
+    const { data: userTokenRow } = await supabase
+      .from('user_tokens')
+      .select('token')
+      .eq('merchant_id', String(merchantId))
+      .eq('is_active', true)
+      .maybeSingle();
+
+    const userToken = userTokenRow?.token || null;
+
+    // 4. Placeholders
     const activeAutomationsCount = 0;
     const submissionsCount = 0;
 
@@ -77,6 +84,7 @@ export async function GET() {
           activeAutomations: activeAutomationsCount,
           submissions: submissionsCount,
           serviceTokens,
+          userToken,
         },
       },
       { headers: { 'Cache-Control': 'no-store' } }

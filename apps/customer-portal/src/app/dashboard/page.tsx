@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { Suspense, useState, useMemo, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -191,10 +191,7 @@ function DashboardContent() {
     setMobileOpen(false);
     setNotificationsOpen(false);
 
-    if (name === "Solora AI") {
-      router.push("/solora");
-      return;
-    }
+    
     if (name === "Workflows") {
       router.push("/workflows");
       return;
@@ -371,11 +368,13 @@ function DashboardHome({
 }) {
   const [statsLoaded, setStatsLoaded] = useState(false);
   const [topUpOpen, setTopUpOpen] = useState(false);
+  const [copiedToken, setCopiedToken] = useState(false);
   const [statsData, setStatsData] = useState({
     activeAutomations: 0,
     linkedAccounts: 0,
     submissions: 0,
     serviceTokens: 0,
+    userToken: null as string | null,
   });
 
   useEffect(() => {
@@ -446,6 +445,13 @@ function DashboardHome({
 
   const today = new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 
+  function copyToken() {
+    if (!statsData.userToken) return;
+    navigator.clipboard.writeText(statsData.userToken);
+    setCopiedToken(true);
+    setTimeout(() => setCopiedToken(false), 1500);
+  }
+
   return (
     <div className="space-y-8">
       <section data-tour="welcome">
@@ -513,7 +519,22 @@ function DashboardHome({
               )}
 
               <p className="mt-1 text-sm font-medium text-slate-700">{stat.title}</p>
-              <p className="mt-1 text-xs text-slate-400">{stat.description}</p>
+
+              {isTokens && statsData.userToken ? (
+                <div className="mt-3 flex items-center gap-2 rounded-lg bg-amber-50 px-2.5 py-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700">Token ID</span>
+                  <span className="font-mono text-xs font-bold text-[#0B1B36]">{statsData.userToken}</span>
+                  <button
+                    onClick={copyToken}
+                    title="Copy Token ID"
+                    className="ml-auto rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 hover:bg-amber-100"
+                  >
+                    {copiedToken ? "Copied!" : "Copy"}
+                  </button>
+                </div>
+              ) : (
+                <p className="mt-1 text-xs text-slate-400">{stat.description}</p>
+              )}
             </div>
           );
         })}

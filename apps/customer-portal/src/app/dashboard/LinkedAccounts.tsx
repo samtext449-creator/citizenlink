@@ -1,9 +1,8 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import {
   AlertCircle,
-  ArrowLeft,
   Building2,
   CheckCircle2,
   Info,
@@ -16,8 +15,11 @@ import {
   ShieldCheck,
   User,
   X,
-  Briefcase,
   Check,
+  Copy,
+  MoreHorizontal,
+  PauseCircle,
+  Unlink as UnlinkIcon,
 } from "lucide-react";
 import { useProfileGate } from "../../components/ProfileGate";
 
@@ -25,7 +27,7 @@ import { useProfileGate } from "../../components/ProfileGate";
 // Types
 // --------------------------------------------------
 
-type AcctStatus = "connected" | "attention";
+type AcctStatus = "connected" | "attention" | "suspended";
 
 type Account = {
   id: string;
@@ -36,6 +38,7 @@ type Account = {
   lastVerified: string;
   note?: string;
   obligations: string[];
+  user_token?: string;      // TKX####A — generated once on link
 };
 
 type AvailableKraAccount = {
@@ -48,6 +51,7 @@ type AvailableKraAccount = {
 const STATUS_META: Record<AcctStatus, { label: string; cls: string }> = {
   connected: { label: "Connected", cls: "bg-emerald-50 text-emerald-700" },
   attention: { label: "Re-authentication needed", cls: "bg-amber-100 text-amber-700" },
+  suspended: { label: "Suspended", cls: "bg-slate-100 text-slate-600" },
 };
 
 const maskPin = (pin: string) => `${pin.slice(0, 3)}•••••••${pin.slice(-1)}`;
@@ -59,17 +63,17 @@ const today = () =>
 // --------------------------------------------------
 
 export default function LinkedAccountsPage() {
-  // Profile must be complete and approved before linking or verifying KRA accounts
   const { ensureApproved } = useProfileGate();
 
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [dialog, setDialog] = useState(false);
-  const [unlinkPin, setUnlinkPin] = useState<string | null>(null);
+  const [managePin, setManagePin] = useState<string | null>(null);
+  const [confirmUnlinkPin, setConfirmUnlinkPin] = useState<string | null>(null);
   const [verifyingPin, setVerifyingPin] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
 
-  // Fetch linked accounts on mount
   useEffect(() => {
     async function fetchAccounts() {
       try {
@@ -87,7 +91,8 @@ export default function LinkedAccountsPage() {
     fetchAccounts();
   }, []);
 
-  const unlinking = accounts.find((a) => a.pin === unlinkPin) ?? null;
+  const managing = accounts.find((a) => a.pin === managePin) ?? null;
+  const unlinking = accounts.find((a) => a.pin === confirmUnlinkPin) ?? null;
 
   function openLinkDialog() {
     if (!ensureApproved()) return;
@@ -96,11 +101,12 @@ export default function LinkedAccountsPage() {
 
   function verify(pin: string) {
     if (!ensureApproved()) return;
-
     setVerifyingPin(pin);
     setTimeout(() => {
       setAccounts((prev) =>
-        prev.map((a) => (a.pin === pin ? { ...a, status: "connected", lastVerified: today(), note: undefined } : a))
+        prev.map((a) =>
+          a.pin === pin ? { ...a, status: "connected", lastVerified: today(), note: undefined } : a
+        )
       );
       setVerifyingPin(null);
       setNotice(`${maskPin(pin)} was verified.`);
@@ -113,6 +119,25 @@ export default function LinkedAccountsPage() {
     setNotice(`${maskPin(newAccount.pin)} was linked successfully.`);
   }
 
+  async function suspend(pin: string) {
+    try {
+      await fetch("/api/taxflow/linked-accounts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kra_pin: pin, action: "suspend" }),
+      });
+      setAccounts((prev) =>
+        prev.map((a) =>
+          a.pin === pin ? { ...a, status: "suspended", note: "Workflows are paused. Reactivate when ready." } : a
+        )
+      );
+      setManagePin(null);
+      setNotice(`${maskPin(pin)} was suspended.`);
+    } catch {
+      setNotice("Failed to suspend. Please try again.");
+    }
+  }
+
   async function unlink(pin: string) {
     try {
       await fetch("/api/taxflow/linked-accounts", {
@@ -121,11 +146,18 @@ export default function LinkedAccountsPage() {
         body: JSON.stringify({ kra_pin: pin }),
       });
       setAccounts((prev) => prev.filter((a) => a.pin !== pin));
-      setUnlinkPin(null);
+      setConfirmUnlinkPin(null);
+      setManagePin(null);
       setNotice(`${maskPin(pin)} was unlinked.`);
     } catch {
       setNotice("Failed to unlink account. Please try again.");
     }
+  }
+
+  function copyToken(token: string) {
+    navigator.clipboard.writeText(token);
+    setCopiedToken(token);
+    setTimeout(() => setCopiedToken(null), 1500);
   }
 
   return (
@@ -213,6 +245,28 @@ export default function LinkedAccountsPage() {
                   </span>
                 </div>
 
+                {/* User Token */}
+                {a.user_token && (
+                  <div className="mt-4 flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Your Token ID
+                      </p>
+                      <p className="font-mono text-sm font-bold text-[#0B1B36]">{a.user_token}</p>
+                    </div>
+                    <button
+                      onClick={() => copyToken(a.user_token!)}
+                      title="Copy token"
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-700"
+                    >
+                      <Copy size={14} />
+                    </button>
+                    {copiedToken === a.user_token && (
+                      <span className="absolute -top-8 text-xs font-medium text-emerald-700">Copied</span>
+                    )}
+                  </div>
+                )}
+
                 {a.note && (
                   <div className="mt-4 flex gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
                     <AlertCircle size={15} className="mt-0.5 shrink-0" />
@@ -234,20 +288,23 @@ export default function LinkedAccountsPage() {
                   </div>
                   <div>
                     <dt className="text-slate-400">Obligations</dt>
-                    <dd className="mt-1 font-semibold text-slate-700 truncate">{a.obligations.join(", ") || "None"}</dd>
+                    <dd className="mt-1 font-semibold text-slate-700 truncate">
+                      {a.obligations.join(", ") || "None"}
+                    </dd>
                   </div>
                 </dl>
 
                 <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
                   {a.status === "attention" ? (
-                    <button
-                      onClick={() => {
-                        if (!ensureApproved()) return;
-                        /* Trigger reauth logic if needed */
-                      }}
-                      className="rounded-lg bg-[#0B1B36] px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
-                    >
+                    <button className="rounded-lg bg-[#0B1B36] px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800">
                       Re-authenticate
+                    </button>
+                  ) : a.status === "suspended" ? (
+                    <button
+                      onClick={() => verify(a.pin)}
+                      className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                    >
+                      <RefreshCw size={15} /> Reactivate
                     </button>
                   ) : (
                     <button
@@ -259,11 +316,13 @@ export default function LinkedAccountsPage() {
                       {busy ? "Verifying…" : "Verify connection"}
                     </button>
                   )}
+
                   <button
-                    onClick={() => setUnlinkPin(a.pin)}
-                    className="ml-auto rounded-lg px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50"
+                    onClick={() => setManagePin(a.pin)}
+                    className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                   >
-                    Unlink
+                    <MoreHorizontal size={15} />
+                    Manage
                   </button>
                 </div>
               </div>
@@ -285,7 +344,62 @@ export default function LinkedAccountsPage() {
         />
       )}
 
-      {/* Unlink confirmation */}
+      {/* MANAGE MODAL */}
+      {managing && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-slate-900">
+              Manage {maskPin(managing.pin)}
+            </h3>
+            <p className="mt-1 text-sm text-slate-500">
+              Choose what you would like to do with this linked account.
+            </p>
+
+            <div className="mt-5 space-y-2">
+              <button
+                onClick={() => suspend(managing.pin)}
+                className="flex w-full items-start gap-3 rounded-xl border border-slate-200 p-4 text-left transition hover:bg-slate-50"
+              >
+                <div className="rounded-lg bg-amber-50 p-2 text-amber-600">
+                  <PauseCircle size={18} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-slate-900">Suspend my KRA</p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Temporarily pause all workflows for this PIN. Your token remains valid.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                onClick={() => { setConfirmUnlinkPin(managing.pin); setManagePin(null); }}
+                className="flex w-full items-start gap-3 rounded-xl border border-slate-200 p-4 text-left transition hover:bg-red-50"
+              >
+                <div className="rounded-lg bg-red-50 p-2 text-red-600">
+                  <UnlinkIcon size={18} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-red-700">Request unlink</p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Permanently unlink this KRA PIN. Your token will be deactivated.
+                  </p>
+                </div>
+              </button>
+            </div>
+
+            <div className="mt-6 flex justify-end">
+              <button
+                onClick={() => setManagePin(null)}
+                className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* UNLINK CONFIRMATION */}
       {unlinking && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
@@ -295,10 +409,11 @@ export default function LinkedAccountsPage() {
             <ul className="mt-4 space-y-2 text-sm text-slate-600">
               <li>Your workflows using this PIN will pause.</li>
               <li>Your documents and submission history stay available.</li>
+              <li><strong>Your token ID will be deactivated</strong> and can no longer be used for payments.</li>
             </ul>
             <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <button
-                onClick={() => setUnlinkPin(null)}
+                onClick={() => setConfirmUnlinkPin(null)}
                 className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Keep linked
@@ -318,7 +433,7 @@ export default function LinkedAccountsPage() {
 }
 
 // --------------------------------------------------
-// Link Wizard (3 Steps)
+// Link Wizard — 3 steps
 // --------------------------------------------------
 
 function LinkWizard({
@@ -330,29 +445,24 @@ function LinkWizard({
   onSuccess: (account: Account) => void;
   existingPins: string[];
 }) {
-  // If the server says the profile is not approved, show the popup and close the wizard
   const { handleBlocked } = useProfileGate();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  
-  // Step 1: Auth State
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [isVerifying, setIsVerifying] = useState(false);
 
-  // Step 2: PIN Selection State
   const [availableAccounts, setAvailableAccounts] = useState<AvailableKraAccount[]>([]);
   const [selectedAccount, setSelectedAccount] = useState<AvailableKraAccount | null>(null);
   const [isLinking, setIsLinking] = useState(false);
   const [linkError, setLinkError] = useState("");
+  const [issuedToken, setIssuedToken] = useState<string | null>(null);
 
-  // Step 1: Verify Taxflow Identity
   async function handleVerifyIdentity(e: React.FormEvent) {
     e.preventDefault();
     setAuthError("");
     setIsVerifying(true);
-
     try {
       const res = await fetch("/api/taxflow/verify-identity", {
         method: "POST",
@@ -360,38 +470,18 @@ function LinkWizard({
         body: JSON.stringify({ email, password }),
       });
       const data = await res.json();
+      if (handleBlocked(res, data)) { onClose(); return; }
+      if (!res.ok || !data.success) throw new Error(data.message || "Invalid email or password.");
 
-      if (handleBlocked(res, data)) {
-        onClose();
-        return;
-      }
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || "Invalid email or password.");
-      }
-
-      // Fetch the available KRA accounts for this verified user
       const accountsRes = await fetch(`/api/taxflow/available-kra-pins?merchant_id=${data.merchant_id}`);
       const accountsData = await accountsRes.json();
+      if (handleBlocked(accountsRes, accountsData)) { onClose(); return; }
+      if (!accountsRes.ok) throw new Error("Could not fetch available KRA accounts.");
 
-      if (handleBlocked(accountsRes, accountsData)) {
-        onClose();
-        return;
-      }
-
-      if (!accountsRes.ok) {
-        throw new Error("Could not fetch available KRA accounts.");
-      }
-
-      // Filter out ones already linked
       const newAccounts = (accountsData.accounts || []).filter(
         (acc: AvailableKraAccount) => !existingPins.includes(acc.kra_pin)
       );
-
-      if (newAccounts.length === 0) {
-        throw new Error("No new KRA PINs found for this account. You may have already linked them all.");
-      }
-
+      if (newAccounts.length === 0) throw new Error("No new KRA PINs found for this account.");
       setAvailableAccounts(newAccounts);
       setStep(2);
     } catch (err: any) {
@@ -401,12 +491,10 @@ function LinkWizard({
     }
   }
 
-  // Step 2: Link Selected PIN
   async function handleLinkAccount() {
     if (!selectedAccount) return;
     setLinkError("");
     setIsLinking(true);
-
     try {
       const res = await fetch("/api/taxflow/link-account", {
         method: "POST",
@@ -418,17 +506,11 @@ function LinkWizard({
           obligations: selectedAccount.obligations,
         }),
       });
-
       const data = await res.json();
+      if (handleBlocked(res, data)) { onClose(); return; }
+      if (!res.ok || !data.success) throw new Error(data.message || "Failed to link account.");
 
-      if (handleBlocked(res, data)) {
-        onClose();
-        return;
-      }
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || "Failed to link account.");
-      }
+      setIssuedToken(data.user_token || null);
 
       onSuccess({
         id: data.id || Math.random().toString(),
@@ -438,6 +520,7 @@ function LinkWizard({
         status: "connected",
         lastVerified: today(),
         obligations: selectedAccount.obligations,
+        user_token: data.user_token || undefined,
       });
       setStep(3);
     } catch (err: any) {
@@ -450,45 +533,30 @@ function LinkWizard({
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl relative">
-        
-        {/* Close Button */}
-        <button
-          onClick={onClose}
-          className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
-        >
+        <button onClick={onClose} className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
           <X size={18} />
         </button>
 
-        {/* STEP 1: Verify Identity */}
         {step === 1 && (
           <form onSubmit={handleVerifyIdentity}>
             <h3 className="text-lg font-bold text-slate-900">Verify your identity</h3>
-            <p className="mt-1 text-sm text-slate-500">
-              Enter your Taxflow email and password to view your available KRA accounts.
-            </p>
+            <p className="mt-1 text-sm text-slate-500">Enter your Taxflow email and password to view your available KRA accounts.</p>
 
             <div className="mt-5 space-y-4">
               <label className="block text-sm font-semibold text-slate-800">
                 Email
                 <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
                   className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-[#0B1B36]"
                 />
               </label>
-
               <label className="block text-sm font-semibold text-slate-800">
                 Password
                 <div className="relative mt-1.5">
                   <Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
                     className="w-full rounded-lg border border-slate-200 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-[#0B1B36]"
                   />
@@ -513,13 +581,10 @@ function LinkWizard({
           </form>
         )}
 
-        {/* STEP 2: Select KRA Account */}
         {step === 2 && (
           <div>
             <h3 className="text-lg font-bold text-slate-900">Select a KRA account</h3>
-            <p className="mt-1 text-sm text-slate-500">
-              We found these KRA accounts associated with your Taxflow profile. Choose one to link.
-            </p>
+            <p className="mt-1 text-sm text-slate-500">We found these KRA accounts associated with your Taxflow profile. Choose one to link.</p>
 
             <div className="mt-5 space-y-3 max-h-[300px] overflow-y-auto pr-1">
               {availableAccounts.map((acc) => (
@@ -557,11 +622,7 @@ function LinkWizard({
             )}
 
             <div className="mt-6 flex justify-between gap-3">
-              <button
-                onClick={() => setStep(1)}
-                disabled={isLinking}
-                className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
+              <button onClick={() => setStep(1)} disabled={isLinking} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
                 Back
               </button>
               <button
@@ -576,16 +637,36 @@ function LinkWizard({
           </div>
         )}
 
-        {/* STEP 3: Success */}
         {step === 3 && (
           <div className="text-center py-4">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-green-600">
               <CheckCircle2 size={32} />
             </div>
             <h3 className="mt-4 text-lg font-bold text-slate-900">Account Linked Successfully</h3>
-            <p className="mt-1 text-sm text-slate-500">
-              You can now create workflows for this KRA PIN.
-            </p>
+            <p className="mt-1 text-sm text-slate-500">You can now create workflows for this KRA PIN.</p>
+
+            {issuedToken && (
+              <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-left">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Your Token ID
+                </p>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <p className="font-mono text-lg font-bold text-[#0B1B36]">{issuedToken}</p>
+                  <button
+                    onClick={() => navigator.clipboard.writeText(issuedToken)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-700"
+                    title="Copy token"
+                  >
+                    <Copy size={15} />
+                  </button>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Use this Token ID to pay for services with your Service Tokens.
+                  Keep it safe — anyone with this ID can use your tokens.
+                </p>
+              </div>
+            )}
+
             <button
               onClick={onClose}
               className="mt-6 w-full rounded-lg bg-[#0B1B36] py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
@@ -594,7 +675,6 @@ function LinkWizard({
             </button>
           </div>
         )}
-
       </div>
     </div>
   );

@@ -1,16 +1,15 @@
-﻿"use client";
+"use client";
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import {
-  House, Sparkles, Workflow, FileText, LayoutGrid, FileCheck2,
+  House, Workflow, FileText, LayoutGrid, FileCheck2,
   Link2, CreditCard, UserRound, CircleHelp, X,
   ChevronDown, Settings, LogOut,
 } from "lucide-react";
 
 export const navigation = [
   { name: "Overview", icon: House, href: "/dashboard" },
-  { name: "Solora AI", icon: Sparkles, href: "/solora" },
   { name: "Workflows", icon: Workflow, href: "/workflows" },
   { name: "My Tax Profile", icon: FileText, href: "/dashboard?page=My%20Tax%20Profile" },
   { name: "Self Service", icon: LayoutGrid, href: "/self-service" },
