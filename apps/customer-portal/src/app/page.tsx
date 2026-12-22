@@ -1,8 +1,7 @@
-﻿'use client'
+'use client'
 
 import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
-import { Turnstile } from '@marsidev/react-turnstile'
 import {
   ArrowRight,
   ChevronRight,
@@ -167,27 +166,8 @@ export default function Taxflow() {
   const [stationResult, setStationResult] = useState<{ kraPin: string; stationName: string } | null>(null)
   const [stationError, setStationError] = useState('')
 
-  // -- Turnstile State & Refs --
-  const [pinTurnstileToken, setPinTurnstileToken] = useState<string | null>(null)
-  const [verifyTurnstileToken, setVerifyTurnstileToken] = useState<string | null>(null)
-  const [obligationsTurnstileToken, setObligationsTurnstileToken] = useState<string | null>(null)
-  const [certTurnstileToken, setCertTurnstileToken] = useState<string | null>(null)
-  const [exemptionTurnstileToken, setExemptionTurnstileToken] = useState<string | null>(null)
-  const [stationTurnstileToken, setStationTurnstileToken] = useState<string | null>(null)
 
-  const pinTurnstileTokenRef = useRef<string | null>(null)
-  const verifyTurnstileTokenRef = useRef<string | null>(null)
-  const obligationsTurnstileTokenRef = useRef<string | null>(null)
-  const certTurnstileTokenRef = useRef<string | null>(null)
-  const exemptionTurnstileTokenRef = useRef<string | null>(null)
-  const stationTurnstileTokenRef = useRef<string | null>(null)
 
-  const pinTurnstileRef = useRef<any>(null)
-  const verifyTurnstileRef = useRef<any>(null)
-  const obligationsTurnstileRef = useRef<any>(null)
-  const certTurnstileRef = useRef<any>(null)
-  const exemptionTurnstileRef = useRef<any>(null)
-  const stationTurnstileRef = useRef<any>(null)
 
   // -- Lookup mode: 'id' = fetch PIN (free), 'pin' = request cert (KES 25) --
   const [lookupMode, setLookupMode] = useState<'id' | 'pin'>('id')
@@ -371,26 +351,18 @@ export default function Taxflow() {
       return
     }
 
-    const token = pinTurnstileTokenRef.current
-
-    if (!token) {
-      setPinError('Please complete the security check.')
-      return
-    }
-
     setIsLoadingPin(true)
     setShowPinResult(false)
     setPinError('')
     setPinResult(null)
 
     try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/fetch`, {
+      const res = await fetch(`/api/kra/pin/fetch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           taxpayerType,
           taxpayerId: pinId.trim(),
-          turnstileToken: token
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -411,9 +383,6 @@ export default function Taxflow() {
       setPinError('Network error. Please check your connection and try again.')
     } finally {
       setIsLoadingPin(false)
-      pinTurnstileTokenRef.current = null
-      pinTurnstileRef.current?.reset()
-      setPinTurnstileToken(null)
     }
   }
 
@@ -425,24 +394,16 @@ export default function Taxflow() {
       return
     }
 
-    const token = verifyTurnstileTokenRef.current
-
-    if (!token) {
-      setVerifyError('Please complete the security check.')
-      return
-    }
-
     setIsVerifying(true)
     setVerifyError('')
     setVerifyResult(null)
 
     try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/verify`, {
+      const res = await fetch(`/api/kra/pin/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           kraPin: cleanPin,
-          turnstileToken: token
         }),
       })
 
@@ -464,9 +425,6 @@ export default function Taxflow() {
       setVerifyError('Network error. Please check your connection and try again.')
     } finally {
       setIsVerifying(false)
-      verifyTurnstileTokenRef.current = null
-      verifyTurnstileRef.current?.reset()
-      setVerifyTurnstileToken(null)
     }
   }
 
@@ -475,8 +433,6 @@ export default function Taxflow() {
     setVerifyResult(null)
     setVerifyError('')
     setIsVerifying(false)
-    setVerifyTurnstileToken(null)
-    verifyTurnstileTokenRef.current = null
   }
 
   const handleObligationsSubmit = async (e: React.FormEvent) => {
@@ -487,24 +443,16 @@ export default function Taxflow() {
       return
     }
 
-    const token = obligationsTurnstileTokenRef.current
-
-    if (!token) {
-      setObligationsError('Please complete the security check.')
-      return
-    }
-
     setIsFetchingObligations(true)
     setObligationsError('')
     setObligationsResult(null)
 
     try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/obligations`, {
+      const res = await fetch(`/api/kra/pin/obligations`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           kraPin: cleanPin,
-          turnstileToken: token
         }),
       })
 
@@ -521,9 +469,6 @@ export default function Taxflow() {
       setObligationsError('Network error. Please check your connection and try again.')
     } finally {
       setIsFetchingObligations(false)
-      obligationsTurnstileTokenRef.current = null
-      obligationsTurnstileRef.current?.reset()
-      setObligationsTurnstileToken(null)
     }
   }
 
@@ -532,8 +477,6 @@ export default function Taxflow() {
     setObligationsResult(null)
     setObligationsError('')
     setIsFetchingObligations(false)
-    setObligationsTurnstileToken(null)
-    obligationsTurnstileTokenRef.current = null
   }
 
   // -- Handlers for Verify Certificate --
@@ -551,26 +494,18 @@ export default function Taxflow() {
       return
     }
 
-    const token = certTurnstileTokenRef.current
-
-    if (!token) {
-      setCertError('Please complete the security check.')
-      return
-    }
-
     setIsVerifyingCert(true)
     setCertError('')
     setCertResult(null)
 
     try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/tcc/verify`, {
+      const res = await fetch(`/api/kra/tcc/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           type: certType,
           tccNumber: cleanCertNo,
           kraPIN: cleanPin,
-          turnstileToken: token
         }),
       })
 
@@ -587,9 +522,6 @@ export default function Taxflow() {
       setCertError('Network error. Please check your connection and try again.')
     } finally {
       setIsVerifyingCert(false)
-      certTurnstileTokenRef.current = null
-      certTurnstileRef.current?.reset()
-      setCertTurnstileToken(null)
     }
   }
 
@@ -599,8 +531,6 @@ export default function Taxflow() {
     setCertResult(null)
     setCertError('')
     setIsVerifyingCert(false)
-    setCertTurnstileToken(null)
-    certTurnstileTokenRef.current = null
   }
 
   // -- Handlers for Tax Exemption --
@@ -613,24 +543,16 @@ export default function Taxflow() {
       return
     }
 
-    const token = exemptionTurnstileTokenRef.current
-
-    if (!token) {
-      setExemptionError('Please complete the security check.')
-      return
-    }
-
     setIsFetchingExemption(true)
     setExemptionError('')
     setExemptionResult(null)
 
     try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/itexemption/verify`, {
+      const res = await fetch(`/api/kra/itexemption/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           pin: cleanPin,
-          turnstileToken: token
         }),
       })
 
@@ -661,9 +583,6 @@ export default function Taxflow() {
       setExemptionError('Network error. Please check your connection and try again.')
     } finally {
       setIsFetchingExemption(false)
-      exemptionTurnstileTokenRef.current = null
-      exemptionTurnstileRef.current?.reset()
-      setExemptionTurnstileToken(null)
     }
   }
 
@@ -672,8 +591,6 @@ export default function Taxflow() {
     setExemptionResult(null)
     setExemptionError('')
     setIsFetchingExemption(false)
-    setExemptionTurnstileToken(null)
-    exemptionTurnstileTokenRef.current = null
   }
 
   // -- Handlers for My Tax Station --
@@ -686,24 +603,16 @@ export default function Taxflow() {
       return
     }
 
-    const token = stationTurnstileTokenRef.current
-
-    if (!token) {
-      setStationError('Please complete the security check.')
-      return
-    }
-
     setIsFetchingStation(true)
     setStationError('')
     setStationResult(null)
 
     try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/station/verify`, {
+      const res = await fetch(`/api/kra/station/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           kraPin: cleanPin,
-          turnstileToken: token
         }),
       })
 
@@ -723,9 +632,6 @@ export default function Taxflow() {
       setStationError('Network error. Please check your connection and try again.')
     } finally {
       setIsFetchingStation(false)
-      stationTurnstileTokenRef.current = null
-      stationTurnstileRef.current?.reset()
-      setStationTurnstileToken(null)
     }
   }
 
@@ -734,8 +640,6 @@ export default function Taxflow() {
     setStationResult(null)
     setStationError('')
     setIsFetchingStation(false)
-    setStationTurnstileToken(null)
-    stationTurnstileTokenRef.current = null
   }
 
   // -- KRA PIN mode: pay KES 25 and receive the certificate on WhatsApp --
@@ -1014,8 +918,6 @@ export default function Taxflow() {
     setReprintOnlyError('')
     setReprintFlow('idle')
     setLookupMode('id')
-    setPinTurnstileToken(null)
-    pinTurnstileTokenRef.current = null
     resetReprintForm()
   }
 
@@ -1580,28 +1482,12 @@ export default function Taxflow() {
                 />
               </div>
 
-              <div className="flex justify-start my-2">
-                <Turnstile
-                  ref={obligationsTurnstileRef}
-                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-                  onSuccess={(token) => {
-                    obligationsTurnstileTokenRef.current = token
-                    setObligationsTurnstileToken(token)
-                    setObligationsError('')
-                  }}
-                  onExpire={() => {
-                    obligationsTurnstileTokenRef.current = null
-                    setObligationsTurnstileToken(null)
-                  }}
-                  options={{ theme: 'light' }}
-                />
-              </div>
 
               <button
                 type="submit"
-                disabled={isFetchingObligations || !obligationsTurnstileToken}
+                disabled={isFetchingObligations}
                 className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
-                  isFetchingObligations || !obligationsTurnstileToken
+                  isFetchingObligations
                     ? 'bg-slate-300 text-white cursor-wait'
                     : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
                 }`}
@@ -1707,28 +1593,12 @@ export default function Taxflow() {
                 />
               </div>
 
-              <div className="flex justify-start my-2">
-                <Turnstile
-                  ref={exemptionTurnstileRef}
-                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-                  onSuccess={(token) => {
-                    exemptionTurnstileTokenRef.current = token
-                    setExemptionTurnstileToken(token)
-                    setExemptionError('')
-                  }}
-                  onExpire={() => {
-                    exemptionTurnstileTokenRef.current = null
-                    setExemptionTurnstileToken(null)
-                  }}
-                  options={{ theme: 'light' }}
-                />
-              </div>
 
               <button
                 type="submit"
-                disabled={isFetchingExemption || !exemptionTurnstileToken}
+                disabled={isFetchingExemption}
                 className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
-                  isFetchingExemption || !exemptionTurnstileToken
+                  isFetchingExemption
                     ? 'bg-slate-300 text-white cursor-wait'
                     : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
                 }`}
@@ -1852,28 +1722,12 @@ export default function Taxflow() {
                 />
               </div>
 
-              <div className="flex justify-start my-2">
-                <Turnstile
-                  ref={stationTurnstileRef}
-                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-                  onSuccess={(token) => {
-                    stationTurnstileTokenRef.current = token
-                    setStationTurnstileToken(token)
-                    setStationError('')
-                  }}
-                  onExpire={() => {
-                    stationTurnstileTokenRef.current = null
-                    setStationTurnstileToken(null)
-                  }}
-                  options={{ theme: 'light' }}
-                />
-              </div>
 
               <button
                 type="submit"
-                disabled={isFetchingStation || !stationTurnstileToken}
+                disabled={isFetchingStation}
                 className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
-                  isFetchingStation || !stationTurnstileToken
+                  isFetchingStation
                     ? 'bg-slate-300 text-white cursor-wait'
                     : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
                 }`}
@@ -2012,28 +1866,12 @@ export default function Taxflow() {
                 />
               </div>
 
-              <div className="flex justify-start my-2">
-                <Turnstile
-                  ref={certTurnstileRef}
-                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-                  onSuccess={(token) => {
-                    certTurnstileTokenRef.current = token
-                    setCertTurnstileToken(token)
-                    setCertError('')
-                  }}
-                  onExpire={() => {
-                    certTurnstileTokenRef.current = null
-                    setCertTurnstileToken(null)
-                  }}
-                  options={{ theme: 'light' }}
-                />
-              </div>
 
               <button
                 type="submit"
-                disabled={isVerifyingCert || !certTurnstileToken}
+                disabled={isVerifyingCert}
                 className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
-                  isVerifyingCert || !certTurnstileToken
+                  isVerifyingCert
                     ? 'bg-slate-300 text-white cursor-wait'
                     : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
                 }`}
@@ -2152,28 +1990,12 @@ export default function Taxflow() {
                 />
               </div>
 
-              <div className="flex justify-start my-2">
-                <Turnstile
-                  ref={verifyTurnstileRef}
-                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-                  onSuccess={(token) => {
-                    verifyTurnstileTokenRef.current = token
-                    setVerifyTurnstileToken(token)
-                    setVerifyError('')
-                  }}
-                  onExpire={() => {
-                    verifyTurnstileTokenRef.current = null
-                    setVerifyTurnstileToken(null)
-                  }}
-                  options={{ theme: 'light' }}
-                />
-              </div>
 
               <button
                 type="submit"
-                disabled={isVerifying || !verifyTurnstileToken}
+                disabled={isVerifying}
                 className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
-                  isVerifying || !verifyTurnstileToken
+                  isVerifying
                     ? 'bg-slate-300 text-white cursor-wait'
                     : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
                 }`}
@@ -2338,27 +2160,11 @@ export default function Taxflow() {
 
                 {!showPinResult && (
                   <>
-                    <div className="flex justify-start my-2">
-                      <Turnstile
-                        ref={pinTurnstileRef}
-                        siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-                        onSuccess={(token) => {
-                          pinTurnstileTokenRef.current = token
-                          setPinTurnstileToken(token)
-                          setPinError('')
-                        }}
-                        onExpire={() => {
-                          pinTurnstileTokenRef.current = null
-                          setPinTurnstileToken(null)
-                        }}
-                        options={{ theme: 'light' }}
-                      />
-                    </div>
                     <button
                       type="submit"
-                      disabled={isLoadingPin || !pinTurnstileToken || !agreedToTerms}
+                      disabled={isLoadingPin || !agreedToTerms}
                       className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
-                        isLoadingPin || !pinTurnstileToken || !agreedToTerms
+                        isLoadingPin || !agreedToTerms
                           ? 'bg-slate-300 text-white cursor-wait'
                           : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
                       }`}
