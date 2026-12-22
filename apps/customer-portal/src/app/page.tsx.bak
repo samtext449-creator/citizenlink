@@ -196,6 +196,20 @@ export default function Taxflow() {
     method: string
   } | null>(null)
 
+  // --- Pay with Tokens state ---
+  const [isLoggedIn, setIsLoggedIn] = useState(false)
+  const [tokenPayOpen, setTokenPayOpen] = useState(false)
+  const [tokenInput, setTokenInput] = useState('')
+  const [tokenPayEmail, setTokenPayEmail] = useState('')
+  const [tokenPayWhatsApp, setTokenPayWhatsApp] = useState('')
+  const [tokenPayPin, setTokenPayPin] = useState('')
+  const [tokenBalance, setTokenBalance] = useState<number | null>(null)
+  const [tokenChecking, setTokenChecking] = useState(false)
+  const [tokenPaying, setTokenPaying] = useState(false)
+  const [tokenPayError, setTokenPayError] = useState('')
+  const [tokenPaySuccess, setTokenPaySuccess] = useState<{ amount: number; balance: number | null; whatsapp: string } | null>(null)
+  const TOKEN_REPRINT_COST = 19
+
   const reprintPollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   // A charge we have started but M-Pesa has not yet confirmed or rejected
   const openPaymentRef = useRef<{ requestId: string; destination: string } | null>(null)
@@ -216,6 +230,13 @@ export default function Taxflow() {
 
   // Forms
   const [paymentData, setPaymentData] = useState({ phoneNumber: '', amount: REPRINT_FEE })
+
+  // Show "Pay with Tokens" only to logged-in users
+  useEffect(() => {
+    fetch('/api/auth/me', { cache: 'no-store' })
+      .then((r) => setIsLoggedIn(r.ok))
+      .catch(() => setIsLoggedIn(false))
+  }, [])
 
   // Cleanup on unmount
   useEffect(
@@ -403,7 +424,7 @@ export default function Taxflow() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          KRAPIN: cleanPin,
+          kraPin: cleanPin,
         }),
       })
 
@@ -452,7 +473,7 @@ export default function Taxflow() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          KRAPIN: cleanPin,
+          kraPin: cleanPin,
         }),
       })
 
@@ -612,7 +633,7 @@ export default function Taxflow() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          KRAPIN: cleanPin,
+          kraPin: cleanPin,
         }),
       })
 
@@ -894,6 +915,79 @@ export default function Taxflow() {
     if (!open) return
     setReprintFlow('pending')
     startReprintPolling(open.requestId, open.destination) // status check only, no new charge
+  }
+
+  // --- Pay with Tokens ---
+  const openTokenPay = () => {
+    setTokenPayError('')
+    setTokenPaySuccess(null)
+    setTokenPayPin(pinId.trim().toUpperCase())
+    setTokenPayEmail(reprintOnlyEmail.trim())
+    setTokenPayWhatsApp(reprintOnlyWhatsApp.trim())
+    setTokenInput('')
+    setTokenBalance(null)
+    setTokenPayOpen(true)
+  }
+
+  const validateTokenId = async () => {
+    const t = tokenInput.trim().toUpperCase()
+    if (!t) return
+    setTokenChecking(true)
+    setTokenPayError('')
+    try {
+      const res = await fetch(`/api/taxflow/user-token/${encodeURIComponent(t)}`, { cache: 'no-store' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.success) {
+        setTokenBalance(null)
+        setTokenPayError(data?.error?.message || 'Invalid token ID.')
+      } else {
+        setTokenBalance(Number(data.balance ?? 0))
+      }
+    } catch {
+      setTokenPayError('Could not validate token. Try again.')
+    } finally {
+      setTokenChecking(false)
+    }
+  }
+
+  const handlePayWithTokens = async () => {
+    if (tokenPaying) return
+    setTokenPayError('')
+    const t = tokenInput.trim().toUpperCase()
+    if (!t) return setTokenPayError('Enter your Token ID.')
+    if (tokenPayPin.trim().length < 10) return setTokenPayError('Enter a valid KRA PIN.')
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(tokenPayEmail.trim())) return setTokenPayError('Enter a valid email address.')
+    if (tokenPayWhatsApp.replace(/\D/g, '').length < 9) return setTokenPayError('Enter a valid WhatsApp number.')
+    if (tokenBalance !== null && tokenBalance < TOKEN_REPRINT_COST) {
+      return setTokenPayError(`You have ${tokenBalance.toFixed(2)} tokens. Need ${TOKEN_REPRINT_COST}. Please top up.`)
+    }
+    setTokenPaying(true)
+    try {
+      const res = await fetch('/api/taxflow/reprint/with-tokens', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: t,
+          email: tokenPayEmail.trim(),
+          kraPin: tokenPayPin.trim().toUpperCase(),
+          whatsapp: normalizeKenyanPhone(tokenPayWhatsApp),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.success) {
+        setTokenPayError(data?.error?.message || 'Could not process token payment.')
+        return
+      }
+      setTokenPaySuccess({
+        amount: Number(data.charged ?? TOKEN_REPRINT_COST),
+        balance: data.balance != null ? Number(data.balance) : null,
+        whatsapp: data.whatsapp || tokenPayWhatsApp.trim(),
+      })
+    } catch {
+      setTokenPayError('Network error. Check your token balance before trying again.')
+    } finally {
+      setTokenPaying(false)
+    }
   }
 
   const handlePaymentRetry = () => {
@@ -2390,6 +2484,17 @@ export default function Taxflow() {
                     <>Pay &amp; Download<span className="text-lg leading-none">&rarr;</span></>
                   )}
                 </button>
+
+                {isLoggedIn && (
+                  <button
+                    type="button"
+                    onClick={openTokenPay}
+                    disabled={isPaymentBusy || reprintFlow === 'success'}
+                    className="w-full font-semibold text-base py-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Pay with Tokens ({TOKEN_REPRINT_COST} tokens)
+                  </button>
+                )}
               </form>
             </>
           )}
@@ -2401,6 +2506,67 @@ export default function Taxflow() {
           </div>
         </ModalOverlay>
       )}
+      {tokenPayOpen && (
+        <ModalOverlay onClose={() => setTokenPayOpen(false)} size="large">
+          {!tokenPaySuccess ? (
+            <div className="space-y-4">
+              <h2 className="text-2xl font-bold text-[#0a2540] text-center">Pay with Tokens</h2>
+              {tokenPayError && (
+                <p className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-700">{tokenPayError}</p>
+              )}
+              {[
+                { label: 'KRA PIN', value: tokenPayPin, set: (v: string) => setTokenPayPin(v.toUpperCase()) },
+                { label: 'Email Address', value: tokenPayEmail, set: setTokenPayEmail },
+                { label: 'WhatsApp Number', value: tokenPayWhatsApp, set: setTokenPayWhatsApp },
+              ].map((field) => (
+                <label key={field.label} className="block text-sm font-semibold text-slate-800">
+                  {field.label}
+                  <input
+                    value={field.value}
+                    onChange={(e) => field.set(e.target.value)}
+                    className="mt-1.5 w-full border border-slate-300 rounded-xl px-4 py-3 text-sm font-normal"
+                  />
+                </label>
+              ))}
+              <label className="block text-sm font-semibold text-slate-800">
+                Token ID
+                <input
+                  value={tokenInput}
+                  onChange={(e) => { setTokenInput(e.target.value.toUpperCase()); setTokenBalance(null) }}
+                  onBlur={validateTokenId}
+                  className="mt-1.5 w-full border border-slate-300 rounded-xl px-4 py-3 text-sm font-mono uppercase"
+                />
+              </label>
+              {tokenChecking && <p className="text-xs text-slate-500">Validating...</p>}
+              {tokenBalance !== null && (
+                <p className="text-xs text-emerald-700">Balance: {tokenBalance.toFixed(2)} tokens</p>
+              )}
+              <button
+                type="button"
+                onClick={handlePayWithTokens}
+                disabled={tokenPaying}
+                className="w-full rounded-xl bg-[#0a2540] text-white font-semibold py-3.5 disabled:opacity-50"
+              >
+                {tokenPaying ? 'Processing...' : `Pay ${TOKEN_REPRINT_COST} Tokens`}
+              </button>
+            </div>
+          ) : (
+            <div className="text-center space-y-3">
+              <CheckCircle className="w-10 h-10 text-emerald-600 mx-auto" />
+              <h3 className="text-lg font-bold text-slate-900">Request Sent</h3>
+              <p className="text-sm text-slate-600">Your certificate will be sent to {tokenPaySuccess.whatsapp}.</p>
+              <p className="text-sm font-semibold text-amber-900">
+                Charged {tokenPaySuccess.amount} tokens
+                {tokenPaySuccess.balance !== null && `. New balance: ${tokenPaySuccess.balance.toFixed(2)}`}
+              </p>
+              <button type="button" onClick={() => setTokenPayOpen(false)} className="w-full rounded-xl bg-[#0a2540] text-white font-semibold py-3.5">
+                Done
+              </button>
+            </div>
+          )}
+        </ModalOverlay>
+      )}
+
       <PaymentStatusModal
         flow={reprintFlow}
         amount={REPRINT_FEE}
