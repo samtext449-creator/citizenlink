@@ -357,7 +357,7 @@ export default function Taxflow() {
     setPinResult(null)
 
     try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/fetch`, {
+      const res = await fetch(`/api/kra/pin/fetch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -399,11 +399,11 @@ export default function Taxflow() {
     setVerifyResult(null)
 
     try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/verify`, {
+      const res = await fetch(`/api/kra/pin/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          kraPin: cleanPin,
+          KRAPIN: cleanPin,
         }),
       })
 
@@ -448,11 +448,11 @@ export default function Taxflow() {
     setObligationsResult(null)
 
     try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/obligations`, {
+      const res = await fetch(`/api/kra/pin/obligations`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          kraPin: cleanPin,
+          KRAPIN: cleanPin,
         }),
       })
 
@@ -499,7 +499,7 @@ export default function Taxflow() {
     setCertResult(null)
 
     try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/tcc/verify`, {
+      const res = await fetch(`/api/kra/tcc/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -548,7 +548,7 @@ export default function Taxflow() {
     setExemptionResult(null)
 
     try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/itexemption/verify`, {
+      const res = await fetch(`/api/kra/itexemption/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -608,11 +608,11 @@ export default function Taxflow() {
     setStationResult(null)
 
     try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/station/verify`, {
+      const res = await fetch(`/api/kra/station/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          kraPin: cleanPin,
+          KRAPIN: cleanPin,
         }),
       })
 
