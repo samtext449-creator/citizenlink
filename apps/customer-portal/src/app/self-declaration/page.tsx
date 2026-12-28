@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, Loader2, X, CheckCircle2, Circle, AlertCircle } from "lucide-react";
-import { Turnstile } from '@marsidev/react-turnstile';
 
 // Change these if your routes are named differently
 const DASHBOARD_ROUTE = "/dashboard";
@@ -70,11 +69,6 @@ export default function SelfDeclarationPage() {
   const [submitError, setSubmitError] = useState("");
   const [done, setDone] = useState(false);
 
-  // Turnstile State
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const turnstileRef = useRef<any>(null);
-  const [pendingKraData, setPendingKraData] = useState<{ kraPin: string; kraTaxpayerName: string } | null>(null);
-
   // Full page load: the dashboard fetches fresh data, so the banner shows the new status
   function goToDashboard() {
     window.location.assign(DASHBOARD_ROUTE);
@@ -118,59 +112,6 @@ export default function SelfDeclarationPage() {
     })();
   }, [router]);
 
-  // Effect for the second token (obligations)
-  useEffect(() => {
-    if (turnstileToken && pendingKraData && verifying) {
-      const fetchObligations = async (token: string) => {
-        try {
-          const obRes = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/obligations`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              kraPin: pendingKraData.kraPin,
-              turnstileToken: token
-            }),
-          });
-
-          const obData = await obRes.json().catch(() => ({}));
-
-          if (!obRes.ok || !obData.success) {
-            throw new Error(obData?.error?.message || "Could not fetch obligations for this PIN.");
-          }
-
-          const rawObligations = obData.data.obligations || [];
-          const mappedObligations = rawObligations.map((ob: any) => {
-            const name = (ob.name || '').toLowerCase();
-            if (name.includes('income tax')) return 'income_tax';
-            if (name.includes('vat')) return 'vat';
-            if (name.includes('paye')) return 'paye';
-            if (name.includes('rental')) return 'mri';
-            if (name.includes('turnover')) return 'turnover_tax';
-            return ob.name;
-          });
-
-          setTaxInfo({
-            kra_pin: pendingKraData.kraPin,
-            obligation_status: "Active",
-            holder_full_name: pendingKraData.kraTaxpayerName,
-            obligations: mappedObligations,
-          });
-
-          setVerified(true);
-        } catch (e: any) {
-          setVerifyError(e?.message || "Verification failed. Please try again.");
-          turnstileRef.current?.reset();
-          setTurnstileToken(null);
-        } finally {
-          setVerifying(false);
-          setPendingKraData(null);
-        }
-      };
-
-      fetchObligations(turnstileToken);
-    }
-  }, [turnstileToken, pendingKraData, verifying]);
-
   function handleIdChange(v: string) {
     setIdNumber(v.replace(/\D/g, "").slice(0, 10));
     setVerified(false);
@@ -182,39 +123,14 @@ export default function SelfDeclarationPage() {
     setVerifying(true);
     setVerifyError("");
 
-    let tokenToUse = turnstileToken;
-
-    if (!tokenToUse) {
-      tokenToUse = await new Promise<string | null>((resolve) => {
-        let attempts = 0;
-        const interval = setInterval(() => {
-          if (turnstileToken) {
-            clearInterval(interval);
-            resolve(turnstileToken);
-          } else if (attempts > 30) {
-            clearInterval(interval);
-            resolve(null);
-          }
-          attempts++;
-        }, 100);
-      });
-    }
-
-    if (!tokenToUse) {
-      setVerifyError("Verification service timed out. Please try again.");
-      setVerifying(false);
-      turnstileRef.current?.reset();
-      return;
-    }
-
     try {
+      // Step 1: Fetch KRA PIN
       const pinRes = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/fetch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           taxpayerType,
           taxpayerId: idNumber.trim(),
-          turnstileToken: tokenToUse
         }),
       });
 
@@ -235,14 +151,41 @@ export default function SelfDeclarationPage() {
         throw new Error(`The name on your KRA record (${kraTaxpayerName}) does not match the name on your account (${fullName}). Please contact support.`);
       }
 
-      setPendingKraData({ kraPin, kraTaxpayerName });
-      setTurnstileToken(null);
-      turnstileRef.current?.reset();
+      // Step 2: Fetch obligations
+      const obRes = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/obligations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kraPin }),
+      });
 
+      const obData = await obRes.json().catch(() => ({}));
+
+      if (!obRes.ok || !obData.success) {
+        throw new Error(obData?.error?.message || "Could not fetch obligations for this PIN.");
+      }
+
+      const rawObligations = obData.data.obligations || [];
+      const mappedObligations = rawObligations.map((ob: any) => {
+        const name = (ob.name || '').toLowerCase();
+        if (name.includes('income tax')) return 'income_tax';
+        if (name.includes('vat')) return 'vat';
+        if (name.includes('paye')) return 'paye';
+        if (name.includes('rental')) return 'mri';
+        if (name.includes('turnover')) return 'turnover_tax';
+        return ob.name;
+      });
+
+      setTaxInfo({
+        kra_pin: kraPin,
+        obligation_status: "Active",
+        holder_full_name: kraTaxpayerName,
+        obligations: mappedObligations,
+      });
+
+      setVerified(true);
     } catch (e: any) {
       setVerifyError(e?.message || "Verification failed. Please try again.");
-      turnstileRef.current?.reset();
-      setTurnstileToken(null);
+    } finally {
       setVerifying(false);
     }
   }
@@ -339,16 +282,6 @@ export default function SelfDeclarationPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 font-sans text-slate-800 pb-20">
-
-      <div className="hidden">
-        <Turnstile
-          ref={turnstileRef}
-          siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-          onSuccess={(token) => setTurnstileToken(token)}
-          onExpire={() => setTurnstileToken(null)}
-          options={{ theme: 'light', size: 'invisible' }}
-        />
-      </div>
 
       <div className="bg-white border-b border-slate-200 px-6 py-5 sm:px-10 lg:px-16">
         <div className="mx-auto max-w-6xl">
