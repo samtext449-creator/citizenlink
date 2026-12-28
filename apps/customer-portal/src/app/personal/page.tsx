@@ -1,2716 +1,1478 @@
-'use client'
-
-import { useState, useEffect, useRef } from 'react'
-import Link from 'next/link'
-import { Turnstile } from '@marsidev/react-turnstile'
-import {
-  ArrowRight,
-  ChevronRight,
-  FileText,
-  X,
-  CheckCircle,
-  Download,
-  Search,
-  Menu,
-  AlertCircle,
-  Clock as ClockIcon,
-  MapPin,
-  Navigation,
-  ExternalLink,
-  Smartphone,
-  ShieldCheck,
-  ChevronLeft,
-  FileCheck,
-  Home,
-  UserCheck,
-  Receipt,
-  ChevronDown,
-  Award,
-  ShieldAlert,
-  Mail,
-  MessageCircle
-} from 'lucide-react'
-import { getKraErrorMessage } from '@/lib/krataxErrors'
-
-// 1. IMPORT THE NEW PRICING MODAL
-import PricingModal from '@/components/PricingModal'
-import PaymentStatusModal from '@/components/PaymentStatusModal'
-
-// --- Config -------------
-const XECOFLOW_PAY_BASE = process.env.NEXT_PUBLIC_XECOFLOW_PAY_URL || 'https://xecoflow-pay.onrender.com'
-
-const TAXPAYER_TYPES = [
-  { label: 'Kenyan Citizen', code: 'KE' },
-  { label: 'Kenyan Resident', code: 'NKE' },
-  { label: 'Non-Resident', code: 'NKENR' },
-  { label: 'Company', code: 'COMP' },
-]
-
-// Support WhatsApp number (digits only, international format, no + or spaces)
-const SUPPORT_WHATSAPP = '254184790476'
-const SUPPORT_MESSAGE = 'Hello Taxflow Support, I need help with...'
-const SUPPORT_URL = `https://wa.me/${SUPPORT_WHATSAPP}?text=${encodeURIComponent(SUPPORT_MESSAGE)}`
-
-const REPRINT_FEE = 25
-const REPRINT_WINDOW = { startHour: 8, startMin: 0, endHour: 18, endMin: 30 }
-
-function isReprintWindowOpen(): boolean {
-  const now = new Date()
-  const minutesNow = now.getHours() * 60 + now.getMinutes()
-  const startMinutes = REPRINT_WINDOW.startHour * 60 + REPRINT_WINDOW.startMin
-  const endMinutes = REPRINT_WINDOW.endHour * 60 + REPRINT_WINDOW.endMin
-  return minutesNow >= startMinutes && minutesNow <= endMinutes
-}
-
-// Normalise a Kenyan phone number to 2547XXXXXXXX / 2541XXXXXXXX format
-function normalizeKenyanPhone(input: string): string {
-  const digits = input.replace(/\D/g, '')
-  if (digits.startsWith('254')) return digits
-  if (digits.startsWith('0')) return '254' + digits.slice(1)
-  if (digits.length === 9) return '254' + digits
-  return digits
-}
-
-interface PinResult {
-  kraPin: string
-  taxpayerName: string
-  taxpayerType: string
-  taxpayerId: string
-}
-
-interface VerifyResult {
-  kraPin: string
-  taxpayerName: string
-  taxpayerType: string
-  status: string
-}
-
-interface Obligation {
-  id: string
-  name: string
-  type: string
-}
-
-interface ExemptionResult {
-  response_message: string
-  response_code: string
-  cert_no?: string
-  cert_expiry_date?: string
-  cert_eff_date?: string
-  cert_issue_date?: string | number
-}
-
-type ReprintFlowState = 'idle' | 'processing' | 'pending' | 'success' | 'error' | 'unconfirmed'
-
-export default function Taxflow() {
-  const [activeCard, setActiveCard] = useState<number | null>(null)
-  const [isLoaded, setIsLoaded] = useState(false)
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
-  const [isSupplierDrawerOpen, setIsSupplierDrawerOpen] = useState(false)
-
-  // 2. ADD STATE FOR PRICING MODAL
-  const [showPricingModal, setShowPricingModal] = useState(false)
-
-  // Location
-  const [userLocation, setUserLocation] = useState<{ lat: number, lng: number } | null>(null)
-  const [locationError, setLocationError] = useState('')
-  const [isLocating, setIsLocating] = useState(false)
-
-  // Modals
-  const [showKRAPopup, setShowKRAPopup] = useState(false)
-  const [showCheckStatus, setShowCheckStatus] = useState(false)
-  const [showPayment, setShowPayment] = useState(false)
-  const [showSuccess, setShowSuccess] = useState(false)
-  const [showComingSoon, setShowComingSoon] = useState(false)
-  const [comingSoonTitle, setComingSoonTitle] = useState('')
-  const [showFindPINForm, setShowFindPINForm] = useState(false)
-  const [showNearestCyberForm, setShowNearestCyberForm] = useState(false)
-
-  // Find KRA PIN
-  const [pinId, setPinId] = useState('')
-  const [taxpayerType, setTaxpayerType] = useState('KE')
-  const [isLoadingPin, setIsLoadingPin] = useState(false)
-  const [showPinResult, setShowPinResult] = useState(false)
-  const [pinResult, setPinResult] = useState<PinResult | null>(null)
-  const [pinError, setPinError] = useState('')
-  const [copied, setCopied] = useState(false)
-  const [agreedToTerms, setAgreedToTerms] = useState(false)
-
-  // Verify KRA PIN
-  const [showVerifyForm, setShowVerifyForm] = useState(false)
-  const [verifyPin, setVerifyPin] = useState('')
-  const [isVerifying, setIsVerifying] = useState(false)
-  const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null)
-  const [verifyError, setVerifyError] = useState('')
-
-  // Check Obligations
-  const [showObligationsForm, setShowObligationsForm] = useState(false)
-  const [obligationsPin, setObligationsPin] = useState('')
-  const [isFetchingObligations, setIsFetchingObligations] = useState(false)
-  const [obligationsResult, setObligationsResult] = useState<Obligation[] | null>(null)
-  const [obligationsError, setObligationsError] = useState('')
-
-  // Verify Certificate & Licenses
-  const [showVerifyCertForm, setShowVerifyCertForm] = useState(false)
-  const [certType, setCertType] = useState('tcc')
-  const [certNumber, setCertNumber] = useState('')
-  const [certPin, setCertPin] = useState('')
-  const [isVerifyingCert, setIsVerifyingCert] = useState(false)
-  const [certResult, setCertResult] = useState<any>(null)
-  const [certError, setCertError] = useState('')
-
-  // Tax Exemption Status
-  const [showExemptionForm, setShowExemptionForm] = useState(false)
-  const [exemptionPin, setExemptionPin] = useState('')
-  const [isFetchingExemption, setIsFetchingExemption] = useState(false)
-  const [exemptionResult, setExemptionResult] = useState<ExemptionResult | null>(null)
-  const [exemptionError, setExemptionError] = useState('')
-
-  // My Tax Station
-  const [showStationForm, setShowStationForm] = useState(false)
-  const [stationPin, setStationPin] = useState('')
-  const [isFetchingStation, setIsFetchingStation] = useState(false)
-  const [stationResult, setStationResult] = useState<{ kraPin: string; stationName: string } | null>(null)
-  const [stationError, setStationError] = useState('')
-
-  // -- Turnstile State & Refs --
-  const [pinTurnstileToken, setPinTurnstileToken] = useState<string | null>(null)
-  const [verifyTurnstileToken, setVerifyTurnstileToken] = useState<string | null>(null)
-  const [obligationsTurnstileToken, setObligationsTurnstileToken] = useState<string | null>(null)
-  const [certTurnstileToken, setCertTurnstileToken] = useState<string | null>(null)
-  const [exemptionTurnstileToken, setExemptionTurnstileToken] = useState<string | null>(null)
-  const [stationTurnstileToken, setStationTurnstileToken] = useState<string | null>(null)
-
-  const pinTurnstileTokenRef = useRef<string | null>(null)
-  const verifyTurnstileTokenRef = useRef<string | null>(null)
-  const obligationsTurnstileTokenRef = useRef<string | null>(null)
-  const certTurnstileTokenRef = useRef<string | null>(null)
-  const exemptionTurnstileTokenRef = useRef<string | null>(null)
-  const stationTurnstileTokenRef = useRef<string | null>(null)
-
-  const pinTurnstileRef = useRef<any>(null)
-  const verifyTurnstileRef = useRef<any>(null)
-  const obligationsTurnstileRef = useRef<any>(null)
-  const certTurnstileRef = useRef<any>(null)
-  const exemptionTurnstileRef = useRef<any>(null)
-  const stationTurnstileRef = useRef<any>(null)
-
-  // -- Lookup mode: 'id' = fetch PIN (free), 'pin' = request cert (KES 25) --
-  const [lookupMode, setLookupMode] = useState<'id' | 'pin'>('id')
-
-  // -- Reprint Form (modal flow) --
-  const [showReprintForm, setShowReprintForm] = useState(false)
-  const [reprintFullName, setReprintFullName] = useState('')
-  const [reprintIdOrPin, setReprintIdOrPin] = useState('')
-  const [reprintWhatsApp, setReprintWhatsApp] = useState('')
-  const [reprintPaymentNo, setReprintPaymentNo] = useState('')
-  const [reprintError, setReprintError] = useState('')
-
-  // -- Reprint-only form (KRA PIN mode) -- WhatsApp delivery only
-  const [reprintOnlyWhatsApp, setReprintOnlyWhatsApp] = useState('')
-  const [reprintOnlyEmail, setReprintOnlyEmail] = useState('')
-  const [reprintOnlyPaymentNo, setReprintOnlyPaymentNo] = useState('')
-  const [reprintOnlyError, setReprintOnlyError] = useState('')
-
-  // -- Reprint Flow State Machine --
-  const [reprintFlow, setReprintFlow] = useState<ReprintFlowState>('idle')
-  const [reprintPollCount, setReprintPollCount] = useState(0)
-  const [reprintSuccess, setReprintSuccess] = useState<{
-    amount: number
-    receipt: string | null
-    deliveryDestination: string
-    method: string
-  } | null>(null)
-
-  const reprintPollRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  // A charge we have started but M-Pesa has not yet confirmed or rejected
-  const openPaymentRef = useRef<{ requestId: string; destination: string } | null>(null)
-
-  // Tracking
-  const [trackingNumber, setTrackingNumber] = useState('')
-  const [searchInput, setSearchInput] = useState('')
-  const [orderStatus, setOrderStatus] = useState('')
-  const [showOrderResult, setShowOrderResult] = useState(false)
-  const [isSearching, setIsSearching] = useState(false)
-
-  // Countdown
-  const TOTAL_SECONDS = 75
-  const [countdown, setCountdown] = useState(TOTAL_SECONDS)
-  const [isCounting, setIsCounting] = useState(false)
-  const [isReady, setIsReady] = useState(false)
-  const [countdownStartTime, setCountdownStartTime] = useState<number | null>(null)
-
-  // Forms
-  const [paymentData, setPaymentData] = useState({ phoneNumber: '', amount: REPRINT_FEE })
-
-  // Cleanup on unmount
-  useEffect(
-    () => () => {
-      if (reprintPollRef.current) clearInterval(reprintPollRef.current)
-    },
-    []
-  )
-
-  useEffect(() => {
-    const urlParams = new URLSearchParams(window.location.search)
-    const urlTracking = urlParams.get('ref')
-    if (urlTracking) {
-      setTrackingNumber(urlTracking)
-      setSearchInput(urlTracking)
-      setTimeout(() => handleTrackRequest(urlTracking), 500)
-    } else {
-      const savedTracking = localStorage.getItem('taxflow_last_reference')
-      if (savedTracking) {
-        setTrackingNumber(savedTracking)
-        setSearchInput(savedTracking)
-      }
-    }
-    const savedCountdown = localStorage.getItem('taxflow_countdown_state')
-    if (savedCountdown) {
-      try {
-        const state = JSON.parse(savedCountdown)
-        const elapsed = Math.floor((Date.now() - state.startTime) / 1000)
-        const remaining = Math.max(0, state.totalSeconds - elapsed)
-        if (remaining > 0) {
-          setCountdown(remaining)
-          setIsCounting(true)
-          setCountdownStartTime(state.startTime)
-          if (state.trackingNumber) {
-            setTrackingNumber(state.trackingNumber)
-            setSearchInput(state.trackingNumber)
-            setOrderStatus(`Processing... ${formatTime(remaining)} remaining`)
-          }
-        } else if (remaining === 0 && state.trackingNumber) {
-          setIsCounting(false)
-          setIsReady(true)
-          setOrderStatus('Ready for Download')
-          localStorage.removeItem('taxflow_countdown_state')
-          localStorage.setItem('taxflow_completed_state', JSON.stringify({
-            trackingNumber: state.trackingNumber, completed: true, timestamp: Date.now()
-          }))
-        }
-      } catch (e) { console.error('Error restoring countdown state:', e) }
-    }
-    const savedCompleted = localStorage.getItem('taxflow_completed_state')
-    if (savedCompleted) {
-      try {
-        const completedState = JSON.parse(savedCompleted)
-        if (completedState.completed && completedState.trackingNumber) {
-          setIsReady(true)
-          setIsCounting(false)
-          setTrackingNumber(completedState.trackingNumber)
-          setSearchInput(completedState.trackingNumber)
-          setOrderStatus('Ready for Download')
-        }
-      } catch (e) { console.error('Error restoring completed state:', e) }
-    }
-    setIsLoaded(true)
-  }, [])
-
-  useEffect(() => {
-    if (trackingNumber) localStorage.setItem('taxflow_last_reference', trackingNumber)
-  }, [trackingNumber])
-
-  useEffect(() => {
-    if (isCounting && trackingNumber && countdownStartTime) {
-      localStorage.setItem('taxflow_countdown_state', JSON.stringify({
-        startTime: countdownStartTime,
-        totalSeconds: TOTAL_SECONDS,
-        trackingNumber,
-        isReady,
-      }))
-    }
-  }, [isCounting, countdown, trackingNumber, countdownStartTime, isReady])
-
-  useEffect(() => {
-    let interval: NodeJS.Timeout | null = null
-    if (isCounting && countdown > 0) {
-      interval = setInterval(() => {
-        setCountdown((prev) => {
-          const newValue = prev - 1
-          if (newValue <= 0) {
-            setIsCounting(false)
-            setIsReady(true)
-            setOrderStatus('Ready for Download')
-            localStorage.removeItem('taxflow_countdown_state')
-            localStorage.setItem('taxflow_completed_state', JSON.stringify({
-              trackingNumber, completed: true, timestamp: Date.now()
-            }))
-            return 0
-          }
-          setOrderStatus(`Processing... ${formatTime(newValue)} remaining`)
-          return newValue
-        })
-      }, 1000)
-    }
-    return () => { if (interval) clearInterval(interval) }
-  }, [isCounting, countdown, trackingNumber])
-
-  const handleFindNearestCyber = () => {
-    setShowNearestCyberForm(true)
-    setIsLocating(true)
-    setLocationError('')
-    if (!navigator.geolocation) {
-      setLocationError('Geolocation is not supported by your browser')
-      setIsLocating(false)
-      return
-    }
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setUserLocation({ lat: position.coords.latitude, lng: position.coords.longitude })
-        setIsLocating(false)
-      },
-      () => {
-        setLocationError('Unable to retrieve your location. Please enable location access.')
-        setIsLocating(false)
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    )
-  }
-
-  const handlePinSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!pinId.trim()) return
-
-    if (!agreedToTerms) {
-      setPinError('You must agree to the Terms and Conditions to proceed.')
-      return
-    }
-
-    const token = pinTurnstileTokenRef.current
-
-    if (!token) {
-      setPinError('Please complete the security check.')
-      return
-    }
-
-    setIsLoadingPin(true)
-    setShowPinResult(false)
-    setPinError('')
-    setPinResult(null)
-
-    try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/fetch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          taxpayerType,
-          taxpayerId: pinId.trim(),
-          turnstileToken: token
-        }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data.success) {
-        setPinError(getKraErrorMessage(data, res.status))
-        return
-      }
-      const result: PinResult = {
-        kraPin: data.data.kraPin,
-        taxpayerName: data.data.taxpayerName,
-        taxpayerType: data.data.taxpayerType,
-        taxpayerId: data.data.taxpayerId,
-      }
-      setPinResult(result)
-      setShowPinResult(true)
-    } catch (err) {
-      console.error('[KRA PIN] fetch error', err)
-      setPinError('Network error. Please check your connection and try again.')
-    } finally {
-      setIsLoadingPin(false)
-      pinTurnstileTokenRef.current = null
-      pinTurnstileRef.current?.reset()
-      setPinTurnstileToken(null)
-    }
-  }
-
-  const handleVerifySubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const cleanPin = verifyPin.trim().toUpperCase()
-    if (!cleanPin || cleanPin.length < 10) {
-      setVerifyError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
-      return
-    }
-
-    const token = verifyTurnstileTokenRef.current
-
-    if (!token) {
-      setVerifyError('Please complete the security check.')
-      return
-    }
-
-    setIsVerifying(true)
-    setVerifyError('')
-    setVerifyResult(null)
-
-    try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          kraPin: cleanPin,
-          turnstileToken: token
-        }),
-      })
-
-      const data = await res.json().catch(() => ({}))
-
-      if (!res.ok || !data.success) {
-        setVerifyError(getKraErrorMessage(data, res.status))
-        return
-      }
-
-      setVerifyResult({
-        kraPin: data.data.kraPin,
-        taxpayerName: data.data.taxpayerName,
-        taxpayerType: data.data.taxpayerType,
-        status: data.data.status,
-      })
-    } catch (err) {
-      console.error('[KRA VERIFY] error', err)
-      setVerifyError('Network error. Please check your connection and try again.')
-    } finally {
-      setIsVerifying(false)
-      verifyTurnstileTokenRef.current = null
-      verifyTurnstileRef.current?.reset()
-      setVerifyTurnstileToken(null)
-    }
-  }
-
-  const resetVerifyForm = () => {
-    setVerifyPin('')
-    setVerifyResult(null)
-    setVerifyError('')
-    setIsVerifying(false)
-    setVerifyTurnstileToken(null)
-    verifyTurnstileTokenRef.current = null
-  }
-
-  const handleObligationsSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const cleanPin = obligationsPin.trim().toUpperCase()
-    if (!cleanPin || cleanPin.length < 10) {
-      setObligationsError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
-      return
-    }
-
-    const token = obligationsTurnstileTokenRef.current
-
-    if (!token) {
-      setObligationsError('Please complete the security check.')
-      return
-    }
-
-    setIsFetchingObligations(true)
-    setObligationsError('')
-    setObligationsResult(null)
-
-    try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/pin/obligations`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          kraPin: cleanPin,
-          turnstileToken: token
-        }),
-      })
-
-      const data = await res.json().catch(() => ({}))
-
-      if (!res.ok || !data.success) {
-        setObligationsError(getKraErrorMessage(data, res.status))
-        return
-      }
-
-      setObligationsResult(data.data.obligations)
-    } catch (err) {
-      console.error('[KRA OBLIGATIONS] error', err)
-      setObligationsError('Network error. Please check your connection and try again.')
-    } finally {
-      setIsFetchingObligations(false)
-      obligationsTurnstileTokenRef.current = null
-      obligationsTurnstileRef.current?.reset()
-      setObligationsTurnstileToken(null)
-    }
-  }
-
-  const resetObligationsForm = () => {
-    setObligationsPin('')
-    setObligationsResult(null)
-    setObligationsError('')
-    setIsFetchingObligations(false)
-    setObligationsTurnstileToken(null)
-    obligationsTurnstileTokenRef.current = null
-  }
-
-  // -- Handlers for Verify Certificate --
-  const handleVerifyCertSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const cleanCertNo = certNumber.trim()
-    const cleanPin = certPin.trim().toUpperCase()
-
-    if (!cleanCertNo) {
-      setCertError(`Please enter a valid ${certType === 'tcc' ? 'Certificate' : 'Invoice'} Number.`)
-      return
-    }
-    if (!cleanPin || cleanPin.length < 10) {
-      setCertError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
-      return
-    }
-
-    const token = certTurnstileTokenRef.current
-
-    if (!token) {
-      setCertError('Please complete the security check.')
-      return
-    }
-
-    setIsVerifyingCert(true)
-    setCertError('')
-    setCertResult(null)
-
-    try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/tcc/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: certType,
-          tccNumber: cleanCertNo,
-          kraPIN: cleanPin,
-          turnstileToken: token
-        }),
-      })
-
-      const data = await res.json().catch(() => ({}))
-
-      if (!res.ok || !data.success) {
-        setCertError(data?.error?.message || 'Verification failed. Document not found or invalid.')
-        return
-      }
-
-      setCertResult(data.data)
-    } catch (err) {
-      console.error('[KRA CERT VERIFY] error', err)
-      setCertError('Network error. Please check your connection and try again.')
-    } finally {
-      setIsVerifyingCert(false)
-      certTurnstileTokenRef.current = null
-      certTurnstileRef.current?.reset()
-      setCertTurnstileToken(null)
-    }
-  }
-
-  const resetVerifyCertForm = () => {
-    setCertNumber('')
-    setCertPin('')
-    setCertResult(null)
-    setCertError('')
-    setIsVerifyingCert(false)
-    setCertTurnstileToken(null)
-    certTurnstileTokenRef.current = null
-  }
-
-  // -- Handlers for Tax Exemption --
-  const handleExemptionSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const cleanPin = exemptionPin.trim().toUpperCase()
-
-    if (!cleanPin || cleanPin.length < 10) {
-      setExemptionError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
-      return
-    }
-
-    const token = exemptionTurnstileTokenRef.current
-
-    if (!token) {
-      setExemptionError('Please complete the security check.')
-      return
-    }
-
-    setIsFetchingExemption(true)
-    setExemptionError('')
-    setExemptionResult(null)
-
-    try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/itexemption/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          pin: cleanPin,
-          turnstileToken: token
-        }),
-      })
-
-      const data = await res.json().catch(() => ({}))
-
-      if (!res.ok || !data.success) {
-        if (data?.error?.code === '900' || data?.data?.response_code === '900') {
-           setExemptionResult({
-             response_code: '900',
-             response_message: 'No valid exemption certificate found.'
-           })
-           return
-        }
-        setExemptionError(getKraErrorMessage(data, res.status))
-        return
-      }
-
-      setExemptionResult({
-        response_code: data.data.response_code,
-        response_message: data.data.response_message,
-        cert_no: data.data.cert_no,
-        cert_expiry_date: data.data.cert_expiry_date,
-        cert_eff_date: data.data.cert_eff_date,
-        cert_issue_date: data.data.cert_issue_date
-      })
-    } catch (err) {
-      console.error('[KRA EXEMPTION] error', err)
-      setExemptionError('Network error. Please check your connection and try again.')
-    } finally {
-      setIsFetchingExemption(false)
-      exemptionTurnstileTokenRef.current = null
-      exemptionTurnstileRef.current?.reset()
-      setExemptionTurnstileToken(null)
-    }
-  }
-
-  const resetExemptionForm = () => {
-    setExemptionPin('')
-    setExemptionResult(null)
-    setExemptionError('')
-    setIsFetchingExemption(false)
-    setExemptionTurnstileToken(null)
-    exemptionTurnstileTokenRef.current = null
-  }
-
-  // -- Handlers for My Tax Station --
-  const handleStationSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const cleanPin = stationPin.trim().toUpperCase()
-
-    if (!cleanPin || cleanPin.length < 10) {
-      setStationError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
-      return
-    }
-
-    const token = stationTurnstileTokenRef.current
-
-    if (!token) {
-      setStationError('Please complete the security check.')
-      return
-    }
-
-    setIsFetchingStation(true)
-    setStationError('')
-    setStationResult(null)
-
-    try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/station/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          kraPin: cleanPin,
-          turnstileToken: token
-        }),
-      })
-
-      const data = await res.json().catch(() => ({}))
-
-      if (!res.ok || !data.success) {
-        setStationError(getKraErrorMessage(data, res.status))
-        return
-      }
-
-      setStationResult({
-        kraPin: data.data.kraPin,
-        stationName: data.data.stationName,
-      })
-    } catch (err) {
-      console.error('[KRA STATION] error', err)
-      setStationError('Network error. Please check your connection and try again.')
-    } finally {
-      setIsFetchingStation(false)
-      stationTurnstileTokenRef.current = null
-      stationTurnstileRef.current?.reset()
-      setStationTurnstileToken(null)
-    }
-  }
-
-  const resetStationForm = () => {
-    setStationPin('')
-    setStationResult(null)
-    setStationError('')
-    setIsFetchingStation(false)
-    setStationTurnstileToken(null)
-    stationTurnstileTokenRef.current = null
-  }
-
-  // -- KRA PIN mode: pay KES 25 and receive the certificate on WhatsApp --
-  const handlePinModeSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setReprintOnlyError('')
-
-    // Prevent double submits while a payment is in flight
-    if (reprintFlow === 'processing' || reprintFlow === 'pending') return
-    if (openPaymentRef.current) {
-      setReprintFlow('unconfirmed')
-      return
-    }
-
-    const cleanPin = pinId.trim().toUpperCase()
-    if (!cleanPin || cleanPin.length < 10) {
-      setReprintOnlyError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
-      return
-    }
-
-    if (!reprintOnlyEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reprintOnlyEmail.trim())) {
-      setReprintOnlyError('Please enter a valid email address.')
-      return
-    }
-
-    const cleanWhatsApp = reprintOnlyWhatsApp.replace(/\D/g, '')
-    if (cleanWhatsApp.length < 9) {
-      setReprintOnlyError('Please enter a valid WhatsApp number.')
-      return
-    }
-
-    const cleanPhone = reprintOnlyPaymentNo.replace(/\D/g, '')
-    if (cleanPhone.length < 9) {
-      setReprintOnlyError('Please enter a valid M-Pesa payment number.')
-      return
-    }
-
-    const whatsappNumber = normalizeKenyanPhone(reprintOnlyWhatsApp)
-
-    setReprintFlow('processing')
-
-    try {
-      const payload = {
-        fullName: 'KRA PIN Customer',
-        idOrPin: cleanPin,
-        email: reprintOnlyEmail.trim(),
-        whatsapp: whatsappNumber,
-        deliveryMethod: 'whatsapp',
-        paymentPhone: reprintOnlyPaymentNo.trim(),
-      }
-
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/reprint/initiate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-
-      const data = await res.json().catch(() => ({}))
-
-      if (!res.ok || !data?.success || !data?.data?.request_id) {
-        setReprintFlow('error')
-        setReprintOnlyError(data?.error?.message || 'Could not process the reprint request.')
-        return
-      }
-
-      const requestId = data.data.request_id
-      setReprintFlow('pending')
-      startReprintPolling(requestId, whatsappNumber)
-    } catch (err) {
-      console.error('[REPRINT-PIN] init error', err)
-      setReprintFlow('error')
-      setReprintOnlyError('Something went wrong. Please try again.')
-    }
-  }
-
-  const handleCopyPin = () => {
-    if (!pinResult) return
-    navigator.clipboard.writeText(pinResult.kraPin)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
-
-  // Jump from the free PIN result to the paid reprint section, autofilling the PIN just found
-  const handleGoToReprint = () => {
-    if (!pinResult) return
-    setPinError('')
-    setReprintOnlyError('')
-    setReprintFlow('idle')
-    setReprintSuccess(null)
-    setReprintPollCount(0)
-    setShowPinResult(false)
-    setPinId(pinResult.kraPin.toUpperCase())
-    setLookupMode('pin')
-  }
-
-  const handleOpenReprintForm = () => {
-    if (pinResult) {
-      const parts = (pinResult.taxpayerName || '').trim().split(/\s+/)
-      const maskedName = parts.map((part, index) => {
-        if (index === 0) return part
-        if (part.length <= 1) return part
-        return part[0] + '*'.repeat(part.length - 1)
-      }).join(' ')
-
-      setReprintFullName(maskedName)
-      setReprintIdOrPin(pinResult.taxpayerId || '')
-    }
-    setReprintWhatsApp('')
-    setReprintPaymentNo('')
-    setReprintError('')
-    setReprintFlow('idle')
-    setReprintSuccess(null)
-    setReprintPollCount(0)
-    setShowReprintForm(true)
-  }
-
-  // deliveryDestination is passed in explicitly to avoid stale state inside the interval
-  const startReprintPolling = (requestId: string, deliveryDestination: string) => {
-    openPaymentRef.current = { requestId, destination: deliveryDestination }
-    setReprintPollCount(0)
-    if (reprintPollRef.current) clearInterval(reprintPollRef.current)
-
-    const POLL_INTERVAL_MS = 2500
-    const POLL_MAX_ATTEMPTS = 40
-
-    reprintPollRef.current = setInterval(async () => {
-      setReprintPollCount((prev) => {
-        if (prev + 1 >= POLL_MAX_ATTEMPTS && reprintPollRef.current) {
-          clearInterval(reprintPollRef.current)
-          reprintPollRef.current = null
-          setReprintFlow('unconfirmed')
-        }
-        return prev + 1
-      })
-
-      try {
-        const res = await fetch(
-          `${XECOFLOW_PAY_BASE}/v1/kratax/reprint/status/${requestId}`
-        )
-        const data = await res.json().catch(() => ({}))
-        const status = data?.data?.status
-
-        if (status === 'paid') {
-          openPaymentRef.current = null
-          if (reprintPollRef.current) {
-            clearInterval(reprintPollRef.current)
-            reprintPollRef.current = null
-          }
-          setReprintSuccess({
-            amount: data.data.amount || REPRINT_FEE,
-            receipt: data.data.mpesa_receipt || null,
-            deliveryDestination,
-            method: 'WhatsApp',
-          })
-          setReprintFlow('success')
-          setShowReprintForm(false)
-        } else if (status === 'failed') {
-          openPaymentRef.current = null
-          if (reprintPollRef.current) {
-            clearInterval(reprintPollRef.current)
-            reprintPollRef.current = null
-          }
-          setReprintFlow('error')
-          const failMsg = data.data.result_desc || 'Payment failed. Please try again.'
-          setReprintError(failMsg)
-          setReprintOnlyError(failMsg)
-        }
-      } catch {
-        // transient network error - keep polling
-      }
-    }, POLL_INTERVAL_MS)
-  }
-
-  // -- Modal reprint flow (from "Reprint KRA Certificate" button) -- WhatsApp delivery
-  const handleReprintSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setReprintError('')
-
-    if (reprintFlow === 'processing' || reprintFlow === 'pending') return
-    if (openPaymentRef.current) {
-      setReprintFlow('unconfirmed')
-      return
-    }
-
-    const cleanWhatsApp = reprintWhatsApp.replace(/\D/g, '')
-    if (cleanWhatsApp.length < 9) {
-      setReprintError('Please enter a valid WhatsApp number.')
-      return
-    }
-
-    const cleanPayment = reprintPaymentNo.replace(/\D/g, '')
-    if (cleanPayment.length < 9) {
-      setReprintError('Please enter a valid M-Pesa payment number.')
-      return
-    }
-
-    const whatsappNumber = normalizeKenyanPhone(reprintWhatsApp)
-
-    setReprintFlow('processing')
-
-    try {
-      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/reprint/initiate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fullName: reprintFullName.trim(),
-          idOrPin: reprintIdOrPin.trim(),
-          email: null,
-          whatsapp: whatsappNumber,
-          paymentPhone: reprintPaymentNo.trim(),
-          deliveryMethod: 'whatsapp',
-        }),
-      })
-
-      const data = await res.json().catch(() => ({}))
-
-      if (!res.ok || !data?.success || !data?.data?.request_id) {
-        setReprintFlow('error')
-        setReprintError(data?.error?.message || 'Could not process the reprint request.')
-        return
-      }
-
-      const requestId = data.data.request_id
-      setReprintFlow('pending')
-      setShowReprintForm(false)
-      startReprintPolling(requestId, whatsappNumber)
-    } catch (err) {
-      console.error('[REPRINT] init error', err)
-      setReprintFlow('error')
-      setReprintError('Something went wrong. Please try again.')
-    }
-  }
-
-  const resetReprintForm = () => {
-    if (reprintPollRef.current) {
-      clearInterval(reprintPollRef.current)
-      reprintPollRef.current = null
-    }
-    setShowReprintForm(false)
-    setReprintFullName('')
-    setReprintIdOrPin('')
-    setReprintWhatsApp('')
-    setReprintPaymentNo('')
-    setReprintError('')
-    setReprintFlow('idle')
-    setReprintSuccess(null)
-    setReprintPollCount(0)
-  }
-
-  const handleCheckAgain = () => {
-    const open = openPaymentRef.current
-    if (!open) return
-    setReprintFlow('pending')
-    startReprintPolling(open.requestId, open.destination) // status check only, no new charge
-  }
-
-  const handlePaymentRetry = () => {
-    setReprintFlow('idle')
-    setReprintError('')
-    setReprintOnlyError('')
-    setReprintPollCount(0)
-  }
-
-  const resetPinForm = () => {
-    setPinId('')
-    setTaxpayerType('KE')
-    setShowPinResult(false)
-    setIsLoadingPin(false)
-    setPinError('')
-    setPinResult(null)
-    setCopied(false)
-    setAgreedToTerms(false)
-    setReprintOnlyWhatsApp('')
-    setReprintOnlyEmail('')
-    setReprintOnlyPaymentNo('')
-    setReprintOnlyError('')
-    setReprintFlow('idle')
-    setLookupMode('id')
-    setPinTurnstileToken(null)
-    pinTurnstileTokenRef.current = null
-    resetReprintForm()
-  }
-
-  const maskName = (name: string) => {
-    if (!name) return ''
-    const parts = name.trim().split(/\s+/)
-    return parts.map((part, index) => {
-      if (index === 0) return part
-      if (part.length <= 1) return part
-      return part[0] + '*'.repeat(part.length - 1)
-    }).join(' ')
-  }
-
-  const serviceCards = [
-    { title: 'Find My KRA PIN', desc: 'Retrieve your KRA PIN instantly', tag: 'Free', color: 'bg-sky-50 border-sky-200', hover: 'hover:border-sky-400 hover:shadow-sky-100', onClick: () => setShowFindPINForm(true), isActive: true },
-    { title: 'Verify KRA PIN', desc: 'Confirm a KRA PIN is valid', tag: 'NEW', color: 'bg-violet-50 border-violet-200', hover: 'hover:border-violet-400 hover:shadow-violet-100', onClick: () => setShowVerifyForm(true), isActive: true },
-    { title: 'Check My Obligations', desc: 'View all your active tax obligations', tag: 'NEW', color: 'bg-emerald-50 border-emerald-200', hover: 'hover:border-emerald-400 hover:shadow-emerald-100', onClick: () => setShowObligationsForm(true), isActive: true },
-    { title: 'Verify KRA Certificates and Licenses', desc: 'Verify Fake TCC and eTIMS Invoice', tag: 'NEW', color: 'bg-rose-50 border-rose-200', hover: 'hover:border-rose-400 hover:shadow-rose-100', onClick: () => setShowVerifyCertForm(true), isActive: true },
-    { title: 'Tax Exemption Status', desc: 'Check if you are exempted from Income Tax', tag: 'NEW', color: 'bg-amber-50 border-amber-200', hover: 'hover:border-amber-400 hover:shadow-amber-100', onClick: () => setShowExemptionForm(true), isActive: true },
-    { title: 'My Tax Station Office', desc: 'Find your assigned KRA tax station', tag: 'NEW', color: 'bg-teal-50 border-teal-200', hover: 'hover:border-teal-400 hover:shadow-teal-100', onClick: () => setShowStationForm(true), isActive: true },
-    { title: 'Request Kra Pin Certificate', desc: 'Request and download your certificate', tag: 'NEW', color: 'bg-indigo-50 border-indigo-200', hover: 'hover:border-indigo-400 hover:shadow-indigo-100', onClick: () => { setLookupMode('pin'); setShowFindPINForm(true) }, isActive: true },
-    { title: 'Check My Tax Compliance', desc: 'View your overall tax compliance', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Check My Tax Compliance'); setShowComingSoon(true) }, isActive: false },
-    { title: 'Nil Tax Automation', desc: 'Automate your nil tax returns seamlessly', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Nil Tax Automation'); setShowComingSoon(true) }, isActive: false },
-    { title: 'Landlord Tax Management', desc: 'Manage and file your rental income tax', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Landlord Tax Management'); setShowComingSoon(true) }, isActive: false },
-  ]
-
-  const handlePaymentSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    setShowPayment(false)
-    setShowFindPINForm(false)
-    const year = new Date().getFullYear()
-    const randomNum = Math.floor(Math.random() * 1000).toString().padStart(3, '0')
-    const trackNo = `TF-${year}-${randomNum}` // Or TAXFLOW-${year}-${randomNum}
-    setTrackingNumber(trackNo)
-    setSearchInput(trackNo)
-    localStorage.setItem('taxflow_last_reference', trackNo)
-    const url = new URL(window.location.href)
-    url.searchParams.set('ref', trackNo)
-    window.history.pushState({}, '', url.toString())
-    const startTime = Date.now()
-    setCountdownStartTime(startTime)
-    setCountdown(TOTAL_SECONDS)
-    setIsReady(false)
-    setOrderStatus(`Processing... ${formatTime(TOTAL_SECONDS)} remaining`)
-    setIsCounting(true)
-    localStorage.setItem('taxflow_countdown_state', JSON.stringify({
-      startTime, totalSeconds: TOTAL_SECONDS, trackingNumber: trackNo, isReady: false,
-    }))
-    setShowSuccess(true)
-  }
-
-  const handleTrackRequest = (input?: string) => {
-    const searchTerm = input || searchInput
-    if (!searchTerm || searchTerm.trim() === '') {
-      alert('Please enter a Reference Number or M-Pesa Receipt Number')
-      return
-    }
-    setIsSearching(true)
-    setTimeout(() => {
-      setIsSearching(false)
-      const savedCompleted = localStorage.getItem('taxflow_completed_state')
-      if (savedCompleted) {
-        try {
-          const completedState = JSON.parse(savedCompleted)
-          if (completedState.trackingNumber === searchTerm && completedState.completed) {
-            setOrderStatus('Ready for Download')
-            setIsReady(true)
-            setIsCounting(false)
-            setShowOrderResult(true)
-            setTrackingNumber(searchTerm)
-            localStorage.setItem('taxflow_last_reference', searchTerm)
-            return
-          }
-        } catch (e) { console.error('Error parsing completed state:', e) }
-      }
-      const savedCountdown = localStorage.getItem('taxflow_countdown_state')
-      let remainingTime = 0
-      let isDocReady = false
-      if (savedCountdown) {
-        try {
-          const state = JSON.parse(savedCountdown)
-          if (state.trackingNumber === searchTerm) {
-            const elapsed = Math.floor((Date.now() - state.startTime) / 1000)
-            remainingTime = Math.max(0, state.totalSeconds - elapsed)
-            isDocReady = remainingTime === 0
-          }
-        } catch (e) { console.error('Error parsing countdown state:', e) }
-      }
-      if (isDocReady) {
-        setOrderStatus('Ready for Download')
-        setIsReady(true)
-        setIsCounting(false)
-        localStorage.removeItem('taxflow_countdown_state')
-        localStorage.setItem('taxflow_completed_state', JSON.stringify({
-          trackingNumber: searchTerm, completed: true, timestamp: Date.now()
-        }))
-      } else if (remainingTime > 0) {
-        setOrderStatus(`Processing... ${formatTime(remainingTime)} remaining`)
-        setIsCounting(true)
-        setIsReady(false)
-        setCountdown(remainingTime)
-      } else {
-        setOrderStatus('Processing')
-      }
-      setShowOrderResult(true)
-      setTrackingNumber(searchTerm)
-      localStorage.setItem('taxflow_last_reference', searchTerm)
-    }, 1500)
-  }
-
-  const handleDownload = () => alert('Your KRA certificate is downloading...')
-
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60)
-    const secs = seconds % 60
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-  }
-
-  // Shared "payment in progress" flag for the KRA PIN (paid) mode
-  const isPaymentBusy = reprintFlow === 'processing' || reprintFlow === 'pending'
-
+import type { Metadata } from "next";
+import { Figtree, Inter, JetBrains_Mono } from "next/font/google";
+
+const figtree = Figtree({ subsets: ["latin"], variable: "--font-figtree" });
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono" });
+
+export const metadata: Metadata = {
+  title: "Taxflow – KRA tax tools and automation",
+};
+
+// icon, title, description, free
+const tools = [
+  ["s-find", "Find My KRA PIN", "Retrieve your KRA PIN instantly", true],
+  ["s-shield", "Verify KRA PIN", "Confirm a KRA PIN is valid", false],
+  [
+    "s-list",
+    "Check My Obligations",
+    "View all your active tax obligations",
+    false,
+  ],
+  [
+    "s-award",
+    "Verify KRA Certificates and Licenses",
+    "Verify fake TCC and eTIMS invoice",
+    false,
+  ],
+  [
+    "s-exempt",
+    "Tax Exemption Status",
+    "Check if you are exempted from income tax",
+    false,
+  ],
+  [
+    "s-loc",
+    "My Tax Station Office",
+    "Find your assigned KRA tax station",
+    false,
+  ],
+  [
+    "s-cert",
+    "Request KRA PIN Certificate",
+    "Request and download your certificate",
+    false,
+  ],
+] as const;
+
+const soon = [
+  "Check My Tax Compliance",
+  "Nil Tax Automation",
+  "Landlord Tax Management",
+  "Verify Supplier",
+];
+
+const sales = [
+  ["Sale 1041", "KES 2,350"],
+  ["Sale 1042", "KES 780"],
+  ["Sale 1043", "KES 5,120"],
+  ["Sale 1044", "KES 1,200"],
+];
+
+const steps = [
+  "Sales records validated",
+  "Tax calculated: KES 6,000",
+  "Return prepared",
+  "Return filed with KRA",
+  "PRN generated",
+  "Taxpayer notified",
+];
+
+const css = `
+:where(.tf) { line-height: normal; }
+:where(.tf) svg { display: inline; vertical-align: baseline; }
+body{margin:0}
+a{text-decoration:none;color:inherit}
+.w{max-width:1240px;margin:0 auto;padding:0 32px;box-sizing:border-box}
+.hd{font-family:var(--font-figtree),sans-serif;font-weight:400;letter-spacing:-.025em;color:#0f1b33}
+.mono{font:500 11.5px/1.3 var(--font-mono),monospace;letter-spacing:.08em;text-transform:uppercase}
+.btn{display:inline-block;font-family:var(--font-figtree),sans-serif;font-weight:600;font-size:15px;padding:14px 24px;border-radius:10px}
+.ink{background:#0f1b33;color:#fff}
+.h2{margin:0;font-size:46px;line-height:1.08}
+.p{margin:0;font-size:17px;line-height:1.65;color:#4b5873}
+.tk{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#dcf5e6;color:#16a34a;align-items:center;justify-content:center;font-size:13px;margin-right:9px}
+.pill{display:inline-block;padding:5px 9px;border-radius:999px;font:500 11px var(--font-mono),monospace;letter-spacing:.05em;text-transform:uppercase}
+.top{display:flex;justify-content:space-between;align-items:center}
+.ci{flex:none;width:52px;height:52px;display:block}
+.card{background:#fff;border:1px solid #e4e9f2;border-radius:20px;overflow:hidden}
+.vis{height:230px;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}
+.mini{width:100%;background:#fff;border-radius:14px;padding:16px;box-shadow:0 8px 24px -8px rgba(15,27,51,.18);font-size:14px;box-sizing:border-box}
+.sv{display:flex;flex-direction:column;gap:12px;padding:24px;border:1px solid #e4e9f2;border-radius:20px;background:#fff}
+.sv h3{margin:0;font:600 18px var(--font-figtree),sans-serif;color:#0f1b33}
+.sv p{margin:0;font-size:14.5px;line-height:1.55;color:#4b5873}
+.sn{border:1.5px dashed #c9d2e3;border-radius:16px;padding:18px 20px}
+.sn div{font:600 16px var(--font-figtree),sans-serif;margin-top:10px;color:#33415c}
+.ql{padding:18px 0;border-top:1px solid #e4e9f2;display:flex;justify-content:space-between;gap:12px}
+.ql b{font:600 16px var(--font-figtree),sans-serif}.ql span span{font-size:14px;color:#5b6a86}.ql a{font-weight:500;white-space:nowrap}
+.ft a{display:block;margin-top:12px;color:#4b5873;font-size:15px}
+@media (max-width:900px){.navl,.rl{display:none!important}.h1{font-size:42px!important}.h2{font-size:32px}.c3,.c4,.c5,.c2{grid-template-columns:1fr!important}}
+.cs{display:grid;grid-template-columns:216px 1fr;background:#fff;border:1px solid #dfe3ea;border-radius:14px;box-shadow:0 30px 70px -30px rgba(15,27,51,.25);overflow:hidden;text-align:left}
+.sb{background:#fafbfc;border-right:1px solid #e6e9ef;padding:18px 12px;display:flex;flex-direction:column;gap:2px}
+.sbn{display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:8px;font-size:14px;color:#46525f}
+.sbn.on{background:#eceff4;color:#0f1b33;font-weight:500}
+.sbn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.bar{height:56px;border-bottom:1px solid #e6e9ef;display:flex;align-items:center;justify-content:space-between;padding:0 28px;font-size:14px;color:#5b6a86}
+.srch{border:1px solid #dfe3ea;border-radius:8px;padding:8px 14px;width:220px;color:#8a96ad;font-size:14px}
+.tb{display:grid;grid-template-columns:2.1fr 1.5fr 1fr 84px;gap:16px;align-items:center;padding:0 16px;font-size:14px}
+.tb.h{height:38px;color:#5b6a86;border-top:1px solid #e6e9ef;border-bottom:1px solid #e6e9ef;background:#fafbfc}
+.tb.r{height:56px;border-bottom:1px solid #eef1f5}
+.tb.r.sel{background:#f4f7fc;box-shadow:inset 3px 0 0 #0f1b33}
+.tb b{font-weight:500;color:#0f1b33}
+.tb span.g{color:#5b6a86}
+.ds{border-left:1px solid #e6e9ef;padding:24px;background:#fff}
+.tm{list-style:none;margin:18px 0 0;padding:0}
+.tm li{position:relative;padding:0 0 18px 30px;display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.tm li:before{content:"";position:absolute;left:9px;top:22px;bottom:2px;width:1px;background:#dfe3ea}
+.tm li:last-child:before{display:none}
+.tm i{position:absolute;left:0;top:0;width:19px;height:19px;border-radius:50%;background:#e1f6e8;color:#0f6b3a;font-style:normal;font-size:11px;display:flex;align-items:center;justify-content:center}
+.tm i.sk{background:#eef1f6;color:#5b6a86}
+.tm span{color:#5b6a86;font:500 11.5px var(--font-mono),monospace;white-space:nowrap}
+@media (max-width:900px){.cs{grid-template-columns:1fr}.sb{display:none}.mn{grid-template-columns:1fr!important}.tb{grid-template-columns:1.6fr 1fr}.tb>:nth-child(2),.tb>:nth-child(3){display:none}.srch{display:none}.ds{border-left:0;border-top:1px solid #e6e9ef}}
+@keyframes e1{0%,29%{opacity:0;transform:translateY(8px)}31%,100%{opacity:1;transform:none}}@keyframes e2{0%,32%{opacity:0;transform:translateY(8px)}34%,100%{opacity:1;transform:none}}@keyframes e3{0%,35%{opacity:0;transform:translateY(8px)}37%,100%{opacity:1;transform:none}}@keyframes e4{0%,38%{opacity:0;transform:translateY(8px)}40%,100%{opacity:1;transform:none}}@keyframes e5{0%,41%{opacity:0;transform:translateY(8px)}43%,100%{opacity:1;transform:none}}@keyframes e6{0%,52%{opacity:0;transform:translateY(8px)}54%,100%{opacity:1;transform:none}}@keyframes e7{0%,54%{opacity:0;transform:translateY(8px)}56%,100%{opacity:1;transform:none}}@keyframes e8{0%,56%{opacity:0;transform:translateY(8px)}58%,100%{opacity:1;transform:none}}@keyframes e9{0%,76%{opacity:0;transform:translateY(8px)}78%,100%{opacity:1;transform:none}}@keyframes e10{0%,80%{opacity:0;transform:translateY(8px)}82%,100%{opacity:1;transform:none}}@keyframes e11{0%,84%{opacity:0;transform:translateY(8px)}86%,100%{opacity:1;transform:none}}@keyframes e12{0%,88%{opacity:0;transform:translateY(8px)}90%,100%{opacity:1;transform:none}}@keyframes e13{0%,92%{opacity:0;transform:translateY(8px)}94%,100%{opacity:1;transform:none}}@keyframes e14{0%,94%{opacity:0;transform:translateY(8px)}96%,100%{opacity:1;transform:none}}@keyframes e15{0%,72%{opacity:0;transform:translateY(8px)}75%,100%{opacity:1;transform:none}}@keyframes e16{0%,18%{opacity:0;transform:translateY(8px)}20%,100%{opacity:1;transform:none}}.e{opacity:0;animation:26s infinite}.e1{animation-name:e1}.e2{animation-name:e2}.e3{animation-name:e3}.e4{animation-name:e4}.e5{animation-name:e5}.e6{animation-name:e6}.e7{animation-name:e7}.e8{animation-name:e8}.e9{animation-name:e9}.e10{animation-name:e10}.e11{animation-name:e11}.e12{animation-name:e12}.e13{animation-name:e13}.e14{animation-name:e14}.e15{animation-name:e15}.e16{animation-name:e16}@keyframes sc1{0%,25%{opacity:1}27%,100%{opacity:0}}.s1{animation:sc1 26s infinite}@keyframes t1{0%,25%{color:#0f1b33;box-shadow:inset 0 -2px #0f1b33}27%,100%{color:#8a96ad;box-shadow:inset 0 -2px transparent}}.t1{animation:t1 26s infinite}@keyframes sc2{0%,25%{opacity:0}27%,49%{opacity:1}51%,100%{opacity:0}}.s2{animation:sc2 26s infinite}@keyframes t2{0%,25%{color:#8a96ad;box-shadow:inset 0 -2px transparent}27%,49%{color:#0f1b33;box-shadow:inset 0 -2px #0f1b33}51%,100%{color:#8a96ad;box-shadow:inset 0 -2px transparent}}.t2{animation:t2 26s infinite}@keyframes sc3{0%,49%{opacity:0}51%,69%{opacity:1}71%,100%{opacity:0}}.s3{animation:sc3 26s infinite}@keyframes t3{0%,49%{color:#8a96ad;box-shadow:inset 0 -2px transparent}51%,69%{color:#0f1b33;box-shadow:inset 0 -2px #0f1b33}71%,100%{color:#8a96ad;box-shadow:inset 0 -2px transparent}}.t3{animation:t3 26s infinite}@keyframes sc4{0%,69%{opacity:0}71%,97%{opacity:1}99%,100%{opacity:0}}.s4{animation:sc4 26s infinite}@keyframes t4{0%,69%{color:#8a96ad;box-shadow:inset 0 -2px transparent}71%,97%{color:#0f1b33;box-shadow:inset 0 -2px #0f1b33}99%,100%{color:#8a96ad;box-shadow:inset 0 -2px transparent}}.t4{animation:t4 26s infinite}@keyframes ty{0%,3%{width:0}15%,100%{width:100%}}
+@keyframes bl{0%,100%{border-right-color:#0f1b33}50%{border-right-color:transparent}}
+@keyframes dr{0%,44%{opacity:1}46%,100%{opacity:0}}@keyframes rd{0%,44%{opacity:0}46%,100%{opacity:1}}
+@keyframes ru{0%,93%{opacity:1}95%,100%{opacity:0}}@keyframes dn{0%,93%{opacity:0}95%,100%{opacity:1}}
+@keyframes cb{0%,65%{opacity:1}67%,100%{opacity:0}}@keyframes cf{0%,65%{opacity:0}67%,100%{opacity:1}}
+@keyframes tg{0%,60%{background:#cdd5e2}62%,100%{background:#0f1b33}}@keyframes kn{0%,60%{left:2px}62%,100%{left:22px}}
+@keyframes pb{0%,76%{width:0}94%,100%{width:100%}}
+@keyframes nr{0%,72%{background:#eaf1ff}85%,100%{background:#f4f7fc}}
+@keyframes t1w{from{width:0}to{width:100%}}@keyframes t2w{from{width:0;border-right-color:#0f1b33}to{width:100%;border-right-color:#0f1b33}}
+@keyframes hide{to{border-right-color:transparent}}@keyframes fi{to{opacity:1}}
+.tp{position:relative;display:inline-block}.gh{visibility:hidden;white-space:nowrap}
+.ov{position:absolute;left:0;top:0;height:100%;overflow:hidden;white-space:nowrap;width:0;border-right:3px solid #0f1b33}
+.ty1{animation:t1w 1.5s steps(27) .4s forwards,hide .01s 1.95s forwards}
+.ty2{border-right-color:transparent;animation:t2w 1.1s steps(18) 2s forwards,bl .9s step-end 3.1s infinite}
+.fi{opacity:0;animation:fi .8s 2.8s forwards}
+.stage{position:relative;height:520px}
+.sc{position:absolute;left:0;right:0;top:0;bottom:0;padding:28px;box-sizing:border-box;opacity:0}
+.sub{font-size:14px;color:#5b6a86;margin-top:4px}
+.comp{margin-top:26px;border:1px solid #dfe3ea;border-radius:14px;padding:22px 24px;background:#fff;box-shadow:0 1px 2px rgba(15,27,51,.04)}
+.pr{margin-top:16px;font-size:20px;min-height:32px;color:#0f1b33}
+.pr .ov{border-right-width:2px;animation:ty 26s steps(67) infinite,bl .9s step-end infinite}
+.cp{display:inline-block;border:1px solid #dfe3ea;border-radius:999px;padding:7px 13px;font-size:13px;color:#4b5873;margin:0 8px 8px 0}
+.rw{display:flex;align-items:center;gap:14px;border:1px solid #e2e6ee;border-radius:12px;padding:11px 16px;margin-bottom:10px;background:#fff}
+.rw .tl{flex:none;width:40px;height:40px;border-radius:10px;background:#eef1f6;display:flex;align-items:center;justify-content:center;color:#0f1b33}
+.rw svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.rw b{font-weight:500;font-size:15px}.rw small{display:block;font-size:13px;color:#5b6a86;margin-top:2px}.rw .mono{margin-left:auto;color:#8a96ad;font-size:10.5px}
+.fld{margin-bottom:16px}.fld label{display:block;font:500 11.5px var(--font-mono),monospace;letter-spacing:.06em;text-transform:uppercase;color:#5b6a86;margin-bottom:8px}
+.fld div{border:1px solid #cdd5e0;border-radius:10px;padding:12px 14px;font-size:15px;background:#fff}
+.tgl{position:relative;width:44px;height:24px;border-radius:12px;background:#cdd5e2;animation:tg 26s infinite}
+.tgl i{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;animation:kn 26s infinite;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.tab{padding:0 12px;line-height:56px;font-size:13px;color:#8a96ad}
+.pbt{height:3px;border-radius:2px;background:#e4e8f0;margin-top:14px}.pbf{height:3px;border-radius:2px;background:#0f1b33;width:0;animation:pb 26s infinite}
+.x{position:absolute;left:0;top:0;display:flex;align-items:center;gap:8px;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.ov{width:100%!important;animation:none!important;border-right-color:transparent!important}.fi{opacity:1;animation:none}.sc{animation:none;opacity:0}.s4{opacity:1}.e{opacity:1;animation:none;transform:none}.ru,.dr{opacity:0;animation:none}.dn,.rd{opacity:1;animation:none}.pbf{animation:none;width:100%}.tgl,.tgl i{animation:none}}
+.hx{padding-top:104px}
+.hx h1{margin:0;font-weight:500;font-size:76px;line-height:1.02;letter-spacing:-.035em}
+.hx h1 .hx-line{display:block}
+.hx h1 .gh,.hx h1 .ov{padding-right:.06em}
+.hx h1 .l2{color:#8791a5}
+.hx h1 .tp{padding-bottom:.14em;margin-bottom:-.14em}
+.l1 .ov{animation:t1w 1.3s steps(18) .3s forwards,hide .01s 1.6s forwards}
+.l2 .ov{border-right-color:transparent;animation:t2w 1.3s steps(18) 1.7s forwards,bl .9s step-end 3s infinite}
+.hx-row{display:flex;flex-wrap:wrap;gap:24px;justify-content:space-between;align-items:center;margin-top:36px}
+.hx-row p{margin:0;font-size:19px;color:#4b5873}
+.hx-cta{display:flex;flex-wrap:wrap;gap:12px}
+.btn{border-radius:6px}
+.hx-ghost{border:1px solid #d5dbe6}
+.cs{border-radius:8px;box-shadow:none}
+.hx-sec{padding-top:112px;scroll-margin-top:72px}
+.hx-sec h2{margin-bottom:32px}
+.hx-tools{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#e4e8f0;border:1px solid #e4e8f0;border-radius:8px;overflow:hidden}
+.hx-tools>*{display:flex;flex-direction:column;background:#fff;padding:24px}
+.hx-tools>a:hover{background:#f7f9fd}
+.hx-tools>a:focus-visible{outline-offset:-3px}
+.hx-tools svg{width:36px;height:36px}
+.hx-tools .pill{background:#e0f2fe;color:#0369a1}
+.hx-tools b{margin-top:20px;font:600 16px var(--font-figtree),sans-serif}
+.hx-tools small{margin-top:6px;font-size:14px;line-height:1.5;color:#5b6a86}
+.hx-tools>div{background:#fafbfc}
+.hx-tools>div b{margin-top:0}
+@media (max-width:900px){.hx-tools{grid-template-columns:1fr 1fr}}
+@media (max-width:600px){.hx{padding-top:56px}.hx-tools{grid-template-columns:1fr}}
+.tot-lead{max-width:640px;margin:-16px 0 32px}
+.tot{max-width:1176px;margin:0 auto}
+.tot .a{opacity:0;animation:16s infinite}
+@keyframes a1{0%,4%{opacity:0;transform:translateY(6px)}7%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a1{animation-name:a1}@keyframes a2{0%,10%{opacity:0;transform:translateY(6px)}13%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a2{animation-name:a2}@keyframes a3{0%,16%{opacity:0;transform:translateY(6px)}19%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a3{animation-name:a3}@keyframes a4{0%,22%{opacity:0;transform:translateY(6px)}25%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a4{animation-name:a4}@keyframes a5{0%,28%{opacity:0;transform:translateY(6px)}31%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a5{animation-name:a5}@keyframes a6{0%,36%{opacity:0;transform:translateY(6px)}39%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a6{animation-name:a6}@keyframes a7{0%,44%{opacity:0;transform:translateY(6px)}47%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a7{animation-name:a7}@keyframes a8{0%,52%{opacity:0;transform:translateY(6px)}55%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a8{animation-name:a8}@keyframes a9{0%,60%{opacity:0;transform:translateY(6px)}63%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a9{animation-name:a9}@keyframes a10{0%,68%{opacity:0;transform:translateY(6px)}71%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a10{animation-name:a10}@keyframes a11{0%,75%{opacity:0;transform:translateY(6px)}78%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a11{animation-name:a11}@keyframes a12{0%,81%{opacity:0;transform:translateY(8px)}84%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a12{animation-name:a12}
+@keyframes totbar{0%,34%{width:0}76%,96%{width:100%}100%{width:0}}
+@keyframes totrun{0%,76%{opacity:1}78%,98%{opacity:0}100%{opacity:1}}
+@keyframes totdone{0%,76%{opacity:0}78%,98%{opacity:1}100%{opacity:0}}
+.tot-logo{font-size:20px;font-weight:600;padding:2px 12px 16px}.tot-logo span{color:#1f4fd8}
+.tot .bar b{color:#0f1b33;font-weight:500}
+.tot-live{display:flex;align-items:center;gap:8px;color:#0f6b3a;font-size:13px}.tot-live:before{content:"";width:8px;height:8px;border-radius:50%;background:#22c55e}
+.tot-main{display:grid;grid-template-columns:1.5fr 1fr}
+.tot-main>div{min-width:0}
+.tot-head{padding:22px 16px 16px}.tot-head b{display:block;font-size:22px}.tot-head small{display:block;margin-top:4px;font-size:14px;color:#5b6a86}
+.tot-r{display:grid;grid-template-columns:1fr 1fr 70px;gap:12px;align-items:center;height:48px;padding:0 16px;border-bottom:1px solid #eef1f5;font-size:14px}
+.tot-r.h{height:36px;border-top:1px solid #e6e9ef;background:#fafbfc;color:#5b6a86;font-size:11px}
+.tot-r .pill{justify-self:start;background:#e1f6e8;color:#0f6b3a}
+.tot-r.sum{background:#f4f7fc;font-weight:600}
+.tot-note{margin:16px;border:1px solid #bfe8cf;background:#f3fcf6;border-radius:8px;padding:14px 16px;font-size:14px}
+.tot-note p{margin:4px 0 0;color:#4b5873}
+.tot .ds b.hd{font-size:18px;font-weight:500}
+.tot-state{position:relative;width:96px;height:22px}
+.tot-state .pill{position:absolute;right:0;top:0}
+.tot-state .run{background:#fdf1d8;color:#8a5a00;animation:totrun 16s infinite}
+.tot-state .done{background:#e1f6e8;color:#0f6b3a;opacity:0;animation:totdone 16s infinite}
+.tot-bar{height:3px;background:#0f1b33;width:0;animation:totbar 16s infinite}
+.tot-foot{margin:12px 0 0;font-size:13px;color:#5b6a86}
+@media (max-width:900px){.tot .ds{border-left:0;border-top:1px solid #e6e9ef}}
+@media (prefers-reduced-motion:reduce){.tot .a{opacity:1;animation:none}.tot-state .run{display:none}.tot-state .done{opacity:1;animation:none}.tot-bar{animation:none;width:100%}}
+html{scroll-behavior:smooth}
+.navl a,.ft a{transition:color .15s}.navl a:hover,.ft a:hover{color:#1f4fd8}
+.btn{transition:background-color .15s,border-color .15s}.btn.ink:hover{background:#22345c}.hx-ghost:hover{border-color:#0f1b33}
+a:focus-visible{outline:2px solid #1f4fd8;outline-offset:2px}
+.w>*,.c2>*,.c3>*,.c4>*,.cs>*,.hx-grid>*{min-width:0}
+@media (max-width:600px){.w{padding:0 20px}.bar{padding:0 12px}.bar>span:first-child{display:none}.tab{padding:0 8px;font-size:12px}.stage{height:640px}.sc{padding:18px;overflow:hidden}.sc.s3>div:last-child{grid-template-columns:1fr!important}.sc.s3>div:last-child>div:last-child{display:none}.pr .gh,.pr .ov{white-space:normal}.pr .ov{animation:none;width:100%;border:0}.tb{padding:0 12px}.btn{padding:12px 18px}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media (max-width:600px){.w.hx{padding-top:48px}.hx h1{font-size:min(46px,10.4vw)}}
+`;
+
+export default function Page() {
   return (
-    <div className="min-h-screen flex flex-col bg-[#fafafa] font-sans selection:bg-blue-100 selection:text-blue-900">
-{/* -------- HEADER -------- */}
-      <header className="sticky top-0 z-50 w-full bg-[#fafafa]/80 backdrop-blur-xl pt-3 sm:pt-4">
-        <div className="w-full px-2 sm:px-4 lg:px-6 pb-3 sm:pb-4">
-          <div className="bg-[#f3f4f6] rounded-full shadow-[0_2px_15px_-3px_rgba(0,0,0,0.07),0_10px_20px_-2px_rgba(0,0,0,0.04)] border border-slate-200/60 px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-4">
-            <Link href="/" className="flex items-center flex-shrink-0">
-              <span className="text-2xl font-extrabold tracking-tight text-[#0a2540]">
-                Taxflow<span className="text-blue-600">.</span>
-              </span>
-            </Link>
-
-            <nav className="hidden lg:flex items-center space-x-7">
-              <button className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors flex items-center gap-1 tracking-wide">
-                Products <ChevronDown className="w-4 h-4 text-slate-500" />
-              </button>
-              <button className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors tracking-wide">
-                Intergration
-              </button>
-              <button className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors flex items-center gap-1 tracking-wide">
-                Solutions <ChevronDown className="w-4 h-4 text-slate-500" />
-              </button>
-              <button className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors tracking-wide">
-                Resources
-              </button>
-              <button className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors tracking-wide">
-                About
-              </button>
-              <button
-                onClick={() => setShowPricingModal(true)}
-                className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors tracking-wide"
-              >
-                Pricing
-              </button>
-              <button className="text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors tracking-wide">
-                Contact
-              </button>
+    <div
+      className={`tf ${figtree.variable} ${inter.variable} ${mono.variable}`}
+    >
+      <style dangerouslySetInnerHTML={{ __html: css }} />
+      <svg
+        width="0"
+        height="0"
+        style={{ position: "absolute" }}
+        aria-hidden="true"
+      >
+        <defs>
+          <symbol id="s-find" viewBox="-46 -46 92 92">
+            <circle r="46" fill="#0ea5e9" />
+            <circle
+              cx="-3"
+              cy="-3"
+              r="13"
+              fill="none"
+              stroke="#fff"
+              strokeWidth="5"
+            />
+            <path
+              d="M7 7L19 19"
+              stroke="#fff"
+              strokeWidth="5"
+              strokeLinecap="round"
+            />
+          </symbol>
+          <symbol id="s-shield" viewBox="-46 -46 92 92">
+            <circle r="46" fill="#7c4dff" />
+            <path
+              d="M0-21L17-13V3C17 13 9 20 0 24-9 20-17 13-17 3V-13Z"
+              fill="#fff"
+            />
+            <path
+              d="M-8 2L-2 8 9-6"
+              fill="none"
+              stroke="#7c4dff"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </symbol>
+          <symbol id="s-list" viewBox="-46 -46 92 92">
+            <circle r="46" fill="#16a34a" />
+            <rect x="-15" y="-20" width="30" height="40" rx="4" fill="#fff" />
+            <path
+              d="M-8-8H8M-8 0H8M-8 8H2"
+              stroke="#16a34a"
+              strokeWidth="3.5"
+              strokeLinecap="round"
+            />
+          </symbol>
+          <symbol id="s-award" viewBox="-46 -46 92 92">
+            <circle r="46" fill="#e11d48" />
+            <circle cy="-6" r="13" fill="#fff" />
+            <path d="M-9 4L-13 22 0 15 13 22 9 4Z" fill="#fff" />
+          </symbol>
+          <symbol id="s-exempt" viewBox="-46 -46 92 92">
+            <circle r="46" fill="#f59e0b" />
+            <path
+              d="M0-21L17-13V3C17 13 9 20 0 24-9 20-17 13-17 3V-13Z"
+              fill="#fff"
+            />
+            <path
+              d="M-6 6L6-6M-5-5h1M5 5h1"
+              stroke="#f59e0b"
+              strokeWidth="4"
+              strokeLinecap="round"
+            />
+          </symbol>
+          <symbol id="s-loc" viewBox="-46 -46 92 92">
+            <circle r="46" fill="#0e9488" />
+            <path
+              d="M0 22S-15 8-15-4A15 15 0 0 1 15-4C15 8 0 22 0 22Z"
+              fill="#fff"
+            />
+            <circle cy="-4" r="5.5" fill="#0e9488" />
+          </symbol>
+          <symbol id="s-cert" viewBox="-46 -46 92 92">
+            <circle r="46" fill="#4f46e5" />
+            <path d="M-13-21H5L15-11V21H-13Z" fill="#fff" />
+            <path
+              d="M1 -2V12M-5 7L1 13L7 7"
+              fill="none"
+              stroke="#4f46e5"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </symbol>
+        </defs>
+      </svg>
+      <div
+        style={{
+          width: "100%",
+          background: "#fff",
+          fontFamily: "var(--font-inter),sans-serif",
+          color: "#0f1b33",
+        }}
+      >
+        {/* NAV */}
+        <div
+          style={{
+            position: "sticky",
+            top: "0",
+            zIndex: "5",
+            background: "rgba(255,255,255,.92)",
+            borderBottom: "1px solid #eef1f6",
+          }}
+        >
+          <div className="w top" style={{ height: "72px" }}>
+            <a href="#" className="hd" style={{ fontSize: "26px" }}>
+              Taxflow
+              <span style={{ color: "#1f4fd8" }}>.</span>
+            </a>
+            <nav
+              className="navl"
+              style={{
+                display: "flex",
+                gap: "30px",
+                fontSize: "15px",
+                color: "#33415c",
+                fontWeight: "500",
+              }}
+            >
+              <a href="#">Products</a>
+              <a href="#">Services</a>
+              <a href="#">Integrations</a>
+              <a href="#">eTIMS</a>
+              <a href="#">Resources</a>
+              <a href="#">Pricing</a>
+              <a href="#">Contact</a>
             </nav>
-
-            <div className="flex items-center gap-3 sm:gap-4">
-              <button
-                onClick={() => setShowCheckStatus(true)}
-                className="p-2 text-slate-500 hover:text-[#0a2540] hover:bg-slate-200/50 rounded-full transition-all"
-                aria-label="Search"
-              >
-                <Search className="h-4 w-4" />
-              </button>
-
-              <Link
-                href="/login"
-                className="hidden sm:inline-flex text-[15px] font-medium text-slate-700 hover:text-[#0a2540] transition-colors"
+            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+              <a
+                href="#"
+                style={{
+                  fontSize: "15px",
+                  fontWeight: "500",
+                  color: "#33415c",
+                  marginRight: "8px",
+                }}
               >
                 Log in
-              </Link>
-
-              <Link
-                href="/signup"
-                className="hidden sm:inline-flex bg-[#0a2540] hover:bg-[#112d4e] text-white text-sm font-semibold px-5 py-2.5 rounded-full transition-all duration-300 shadow-md hover:shadow-lg hover:-translate-y-0.5"
-              >
-                Get Started
-              </Link>
-
-              <button
-                className="p-2 text-slate-500 hover:text-[#0a2540] hover:bg-slate-200/50 rounded-full transition-all lg:hidden"
-                onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                aria-label="Menu"
-              >
-                <Menu className="h-5 w-5" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* -------- MAIN CONTENT -------- */}
-      <main className="flex-1 w-full relative">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-4xl h-[400px] bg-blue-100/40 blur-[100px] rounded-full pointer-events-none -z-10" />
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-12 sm:pt-12 sm:pb-20">
-          <div className={`transition-all duration-1000 ease-out ${isLoaded ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'}`}>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-start">
-
-              <div className="max-w-2xl mx-auto lg:mx-0">
-                <div className="inline-flex items-center gap-2 bg-white text-blue-700 text-[11px] sm:text-xs font-bold px-3 py-1.5 rounded-full mb-6 shadow-sm ring-1 ring-slate-200/60 uppercase tracking-wide">
-                  <span>Official KRA Ushuru Mashinani Partner</span>
-                </div>
-
-                <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-bold text-[#0a2540] leading-[1.1] mb-6 tracking-tight">
-                  From Tax Complexity
-                  <br />
-                  <span className="text-blue-600">
-                    to Simplicity.
-                  </span>
-                </h1>
-
-                <p className="text-base sm:text-lg text-slate-600 mb-8 leading-relaxed max-w-lg">
-                  Fulfilling your tax obligations shouldn't be complicated. Through the{' '}
-                  <span className="font-semibold text-slate-800">Ushuru Mashinani</span> initiative,
-                  Taxflow Africa simplifies KRA processes so you can file returns, get your KRA PIN,
-                  and stay compliant from anywhere.
-                </p>
-
-                <div className="mt-8">
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-4">
-                    Useful Links
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5 max-w-lg">
-                    <div>
-                      <h3 className="text-[15px] font-semibold text-[#0a2540]">New PIN Registration</h3>
-                      <p className="text-[13px] text-slate-600 mt-1">
-                        To get a new PIN, <Link href="#new-pin" className="text-blue-600 hover:underline">Click Here</Link>
-                      </p>
-                    </div>
-                    <div>
-                      <h3 className="text-[15px] font-semibold text-[#0a2540]">Tax Calculator</h3>
-                      <p className="text-[13px] text-slate-600 mt-1">
-                        Calculate your taxes, <Link href="#tax-calculator" className="text-blue-600 hover:underline">Click Here</Link>
-                      </p>
-                    </div>
-                    <div>
-                      <h3 className="text-[15px] font-semibold text-[#0a2540]">WhatsApp Tax Automation</h3>
-                      <p className="text-[13px] text-slate-600 mt-1">
-                        Automate via WhatsApp, <Link href="#whatsapp-tax" className="text-blue-600 hover:underline">Click Here</Link>
-                      </p>
-                    </div>
-                    <div>
-                      <h3 className="text-[15px] font-semibold text-[#0a2540]">Verify eTIMS Invoice</h3>
-                      <p className="text-[13px] text-slate-600 mt-1">
-                        Check an eTIMS invoice, <Link href="#verify-etims" className="text-blue-600 hover:underline">Click Here</Link>
-                      </p>
-                    </div>
-                    <div>
-                      <h3 className="text-[15px] font-semibold text-[#0a2540]">Verify Exemption Cert</h3>
-                      <p className="text-[13px] text-slate-600 mt-1">
-                        Validate a certificate, <Link href="#verify-exemption" className="text-blue-600 hover:underline">Click Here</Link>
-                      </p>
-                    </div>
-                    <div>
-                      <h3 className="text-[15px] font-semibold text-[#0a2540]">Check My Tax Station</h3>
-                      <p className="text-[13px] text-slate-600 mt-1">
-                        Find your station,{' '}
-                        <button
-                          type="button"
-                          onClick={() => setShowStationForm(true)}
-                          className="text-blue-600 hover:underline"
-                        >
-                          Click Here
-                        </button>
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="w-full">
-                <div className="lg:hidden">
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-4">
-                    Select a service to begin:
-                  </p>
-                  <div className="space-y-3">
-                    {serviceCards.map((card, i) => (
-                      <button
-                        key={i}
-                        onClick={card.onClick}
-                        className={`w-full flex items-center gap-4 p-4 rounded-2xl border shadow-sm active:scale-[0.98] transition-all ${
-                          card.isActive
-                            ? `${card.color} border-slate-200`
-                            : 'bg-slate-50 border-slate-200/60 opacity-80'
-                        }`}
-                      >
-                        <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${card.isActive ? 'bg-white shadow-sm' : 'bg-slate-200'}`}>
-                          <FileText className={`h-4 w-4 ${card.isActive ? 'text-blue-600' : 'text-slate-500'}`} />
-                        </div>
-                        <div className="text-left flex-1">
-                          <span className={`block text-sm font-bold ${card.isActive ? 'text-[#0a2540]' : 'text-slate-500'}`}>
-                            {card.title}
-                          </span>
-                          <span className="block text-xs text-slate-500 mt-0.5">{card.desc}</span>
-                        </div>
-                        {card.isActive && card.tag && (
-                          <span className={`text-[9px] font-bold px-2 py-1 rounded-full whitespace-nowrap uppercase tracking-wide flex-shrink-0 ${
-                            card.tag === 'NEW'
-                              ? 'text-red-700 bg-red-100'
-                              : 'text-sky-700 bg-sky-100'
-                          }`}>
-                            {card.tag}
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="hidden lg:block relative pr-8">
-                  <div className="relative bg-white rounded-[2rem] shadow-[0_8px_40px_rgb(0,0,0,0.04)] ring-1 ring-slate-200/60 overflow-hidden">
-                    <div className="h-1 w-full bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500 opacity-80" />
-
-                    <div className="p-5 sm:p-6">
-                      <div className="grid grid-cols-2 gap-3 sm:gap-4">
-                        {serviceCards.map((card, i) => (
-                          <div
-                            key={i}
-                            className={`relative group/card cursor-pointer transition-all duration-300 ${!card.isActive ? 'opacity-90' : ''}`}
-                            onClick={card.onClick}
-                          >
-                            <div className={`relative border rounded-xl p-4 flex flex-col transition-all duration-300 ${
-                              card.isActive
-                                ? `${card.color} ${card.hover} hover:shadow-md hover:-translate-y-0.5`
-                                : 'bg-slate-100/50 border-slate-200 border-dashed hover:border-slate-300 hover:bg-slate-100'
-                            }`}>
-                              <div className="flex items-start justify-between gap-2 mb-1">
-                                <h3 className={`font-bold text-sm ${card.isActive ? 'text-[#0a2540]' : 'text-slate-600'}`}>
-                                  {card.title}
-                                </h3>
-                                {card.isActive && card.tag && (
-                                  <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap uppercase tracking-wide flex-shrink-0 ${
-                                    card.tag === 'NEW'
-                                      ? 'text-red-700 bg-red-100 ring-1 ring-red-200/50'
-                                      : 'text-sky-700 bg-sky-100 ring-1 ring-sky-200/50'
-                                  }`}>
-                                    {card.tag}
-                                  </span>
-                                )}
-                                {!card.isActive && (
-                                  <span className="text-[8px] font-bold text-slate-500 bg-slate-200/70 px-1.5 py-0.5 rounded-full whitespace-nowrap flex-shrink-0 uppercase tracking-wide">
-                                    Soon
-                                  </span>
-                                )}
-                              </div>
-                              <p className={`text-xs leading-snug ${card.isActive ? 'text-slate-600' : 'text-slate-500'}`}>
-                                {card.desc}
-                              </p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </main>
-
-      {/* -------- FOOTER -------- */}
-      <footer className="w-full bg-[#0a2540] text-slate-300 mt-auto">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-4 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-white tracking-tight text-sm">
-                Taxflow<span className="text-blue-400">.</span>
-              </span>
-              <span className="text-slate-500">|</span>
-              <span className="text-slate-400">
-                &copy; {new Date().getFullYear()} Taxflow Africa. All rights reserved.
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
-              <Link href="/terms" className="hover:text-white transition-colors">
-                Terms &amp; Conditions
-              </Link>
-              <Link href="/privacy" className="hover:text-white transition-colors">
-                Privacy Policy
-              </Link>
-              <span className="text-slate-500">|</span>
-              <span className="text-blue-400 font-medium">
-                Official KRA Ushuru Mashinani Partner
-              </span>
-            </div>
-          </div>
-        </div>
-      </footer>
-
-      {/* ---------------- FLOATING SUPPORT (WhatsApp) ---------------- */}
-      <a
-        href={SUPPORT_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Chat with support on WhatsApp"
-        className="fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-40 group flex items-center gap-2 bg-[#25D366] hover:bg-[#1ebe5a] text-white rounded-full shadow-lg shadow-emerald-900/20 hover:shadow-xl transition-all duration-300 hover:-translate-y-0.5 pl-4 pr-4 py-3"
-      >
-        <MessageCircle className="h-5 w-5" />
-        <span className="text-sm font-semibold">Support</span>
-      </a>
-
-      {/* ---------------- FIXED CORNER ARROW (Spotify Style) ---------------- */}
-      {!isSupplierDrawerOpen && (
-        <div
-          onClick={() => setIsSupplierDrawerOpen(true)}
-          className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl shadow-[-4px_0_10px_rgba(0,0,0,0.1)] items-center justify-center cursor-pointer hover:bg-slate-50 transition-all z-40 hidden lg:flex border border-slate-200 border-r-0"
-        >
-          <ChevronLeft className="w-5 h-5 text-slate-500" />
-        </div>
-      )}
-
-      {/* ---------------- SUPPLIER DRAWER ---------------- */}
-      {isSupplierDrawerOpen && (
-        <div className="fixed inset-0 z-[100] bg-slate-900/40 backdrop-blur-sm flex justify-end" onClick={() => setIsSupplierDrawerOpen(false)}>
-          <div className="w-full max-w-sm bg-white h-full shadow-2xl flex flex-col relative" onClick={(e) => e.stopPropagation()}>
-
-            <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
-              <h2 className="text-lg font-bold text-[#0a2540]">Supplier Compliance</h2>
-              <button onClick={() => setIsSupplierDrawerOpen(false)} className="text-slate-500 hover:text-slate-800 p-1 bg-white rounded-full border border-slate-200">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto">
-              {[
-                { title: 'Nil Tax Automation', icon: FileCheck },
-                { title: 'Landlord Tax Management', icon: Home },
-                { title: 'Supplier Verification Compliance', icon: UserCheck },
-                { title: 'Exempted Tax Check', icon: ShieldCheck },
-                { title: 'Business Invoice Track', icon: Receipt },
-              ].map((item, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => {
-                    setComingSoonTitle(item.title);
-                    setShowComingSoon(true);
-                    setIsSupplierDrawerOpen(false);
-                  }}
-                  className="w-full text-left px-5 py-4 border-b border-slate-100 flex items-center gap-4 hover:bg-slate-50 transition-colors group"
-                >
-                  <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 group-hover:bg-blue-50 group-hover:text-blue-600 transition-colors">
-                    <item.icon className="w-5 h-5" />
-                  </div>
-                  <span className="text-[15px] font-semibold text-slate-700 group-hover:text-[#0a2540]">{item.title}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ---------------- MODALS ---------------- */}
-
-      {showNearestCyberForm && (
-        <ModalOverlay onClose={() => setShowNearestCyberForm(false)} size="large">
-          <div className="text-center mb-6 sm:mb-8">
-            <div className="bg-blue-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 sm:mb-5 ring-1 ring-blue-100">
-              <MapPin className="h-7 w-7 sm:h-8 sm:w-8 text-blue-600" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Find Nearest Cyber/Print Point</h2>
-            <p className="text-sm sm:text-base text-slate-500 mt-2">Locate cybercafés or print shops near your current location</p>
-          </div>
-
-          {isLocating ? (
-            <div className="text-center py-8">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-              <p className="text-slate-500">Getting your location...</p>
-            </div>
-          ) : locationError ? (
-            <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-center">
-              <AlertCircle className="h-8 w-8 text-red-500 mx-auto mb-3" />
-              <p className="text-red-700 font-semibold mb-2">Location Error</p>
-              <p className="text-sm text-red-600">{locationError}</p>
-              <button onClick={handleFindNearestCyber} className="mt-4 bg-red-600 text-white px-6 py-2 rounded-lg text-sm font-semibold hover:bg-red-700">
-                Try Again
-              </button>
-            </div>
-          ) : userLocation ? (
-            <div>
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 mb-6">
-                <div className="flex items-center gap-2 mb-2">
-                  <Navigation className="h-4 w-4 text-blue-600" />
-                  <span className="text-sm font-semibold text-slate-700">Your Location</span>
-                </div>
-                <p className="text-xs text-slate-500 font-mono">
-                  Lat: {userLocation.lat.toFixed(4)}, Lng: {userLocation.lng.toFixed(4)}
-                </p>
-              </div>
-
-              <div className="space-y-3">
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Nearby Cybercafés &amp; Print Points</p>
-                {[
-                  { name: 'Cyber Hub Kenya', dist: '0.3 km', address: 'Tom Mboya Street' },
-                  { name: 'Digital Point Cyber', dist: '0.8 km', address: 'Moi Avenue' },
-                  { name: 'E-Solutions Cyber', dist: '1.2 km', address: 'Kenyatta Avenue' },
-                  { name: 'Quick Print & Cyber', dist: '1.5 km', address: 'River Road' },
-                ].map((cyber, i) => (
-                  <div key={i} className="flex items-start justify-between p-3 bg-white border border-slate-200 rounded-xl">
-                    <div>
-                      <p className="font-semibold text-slate-800 text-sm">{cyber.name}</p>
-                      <p className="text-xs text-slate-400">{cyber.address}</p>
-                    </div>
-                    <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2 py-1 rounded-full">{cyber.dist}</span>
-                  </div>
-                ))}
-                <a
-                  href={`https://www.google.com/maps/search/cybercafe/@${userLocation.lat},${userLocation.lng},14z`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full mt-4 bg-[#0a2540] text-white py-3.5 sm:py-4 rounded-xl font-semibold hover:bg-[#112d4e] transition-all flex items-center justify-center gap-2 text-base sm:text-lg shadow-lg shadow-slate-200"
-                >
-                  <ExternalLink className="h-5 w-5" />
-                  Open in Google Maps
-                </a>
-              </div>
-            </div>
-          ) : (
-            <div className="text-center py-8">
-              <p className="text-slate-500 mb-4">Click the button below to find cybercafés or print points near you.</p>
-              <button onClick={handleFindNearestCyber} className="bg-[#0a2540] text-white px-8 py-4 rounded-xl font-semibold hover:bg-[#112d4e] transition-all text-base sm:text-lg shadow-lg">
-                Locate Me
-              </button>
-            </div>
-          )}
-        </ModalOverlay>
-      )}
-
-      {showComingSoon && (
-        <ModalOverlay onClose={() => setShowComingSoon(false)} size="large">
-          <div className="text-center">
-            <div className="bg-amber-50 rounded-full w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center mx-auto mb-5 sm:mb-6 ring-1 ring-amber-100">
-              <ClockIcon className="h-10 w-10 sm:h-12 sm:w-12 text-amber-500" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Coming Soon!</h2>
-            <p className="text-sm sm:text-base text-slate-500 mt-2">
-              <span className="font-semibold text-slate-700">{comingSoonTitle}</span> are currently in development.
-            </p>
-            <div className="bg-amber-50/50 border border-amber-200 rounded-xl p-4 mt-6">
-              <div className="flex items-center justify-center gap-2">
-                <AlertCircle className="h-5 w-5 text-amber-500" />
-                <span className="text-sm text-amber-700">This feature will be available soon</span>
-              </div>
-            </div>
-            <button onClick={() => setShowComingSoon(false)} className="w-full mt-6 bg-[#0a2540] text-white py-3.5 sm:py-4 rounded-xl font-semibold hover:bg-[#112d4e] transition-all text-base sm:text-lg shadow-lg">
-              Got it
-            </button>
-          </div>
-        </ModalOverlay>
-      )}
-
-      {showKRAPopup && (
-        <ModalOverlay onClose={() => setShowKRAPopup(false)} size="large">
-          <div className="text-center mb-6 sm:mb-8">
-            <div className="bg-blue-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 sm:mb-5 ring-1 ring-blue-100">
-              <FileText className="h-7 w-7 sm:h-8 sm:w-8 text-blue-600" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">KRA Tax Services</h2>
-          </div>
-          <div className="space-y-3 sm:space-y-4">
-            <button
-              onClick={() => { setShowKRAPopup(false); setShowCheckStatus(true) }}
-              className="w-full flex items-center justify-between p-4 sm:p-5 bg-slate-50 hover:bg-slate-100 rounded-2xl transition-all border border-slate-200 hover:border-slate-300"
-            >
-              <div className="flex items-center gap-3 sm:gap-4">
-                <div className="bg-white rounded-xl p-2.5 shadow-sm ring-1 ring-slate-200">
-                  <Search className="h-5 w-5 sm:h-6 sm:w-6 text-slate-700" />
-                </div>
-                <div className="text-left">
-                  <span className="font-bold text-[#0a2540] text-base sm:text-lg">Track My Request</span>
-                  <p className="text-xs sm:text-sm text-slate-500">Check your order progress</p>
-                </div>
-              </div>
-              <ArrowRight className="h-5 w-5 text-slate-400" />
-            </button>
-          </div>
-        </ModalOverlay>
-      )}
-
-      {/* ------------ CHECK OBLIGATIONS FORM ------------ */}
-      {showObligationsForm && (
-        <ModalOverlay onClose={() => { setShowObligationsForm(false); resetObligationsForm() }} size="large">
-          <div className="text-center mb-6">
-            <div className="bg-emerald-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-emerald-100">
-              <FileText className="h-7 w-7 sm:h-8 sm:w-8 text-emerald-600" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Check My Obligations</h2>
-            <p className="text-sm sm:text-base text-slate-500 mt-1">View all your active tax obligations from KRA.</p>
-          </div>
-
-          <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200/60">
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Your data is processed in line with the Kenya Data Protection Act, 2019.{' '}
-              <a
-                href="/privacy"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
-              >
-                How we handle your data
               </a>
-            </p>
-          </div>
-
-          {obligationsError && (
-            <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-red-700">{obligationsError}</p>
+              <a href="#" className="btn ink" style={{ padding: "11px 20px" }}>
+                Get started free
+              </a>
             </div>
-          )}
-
-          {!obligationsResult ? (
-            <form className="space-y-4" onSubmit={handleObligationsSubmit}>
-              <div>
-                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                  KRA PIN <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={obligationsPin}
-                  onChange={(e) => setObligationsPin(e.target.value.toUpperCase())}
-                  placeholder="e.g. A020360004V"
-                  disabled={isFetchingObligations}
-                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
-                />
-              </div>
-
-              <div className="flex justify-start my-2">
-                <Turnstile
-                  ref={obligationsTurnstileRef}
-                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-                  onSuccess={(token) => {
-                    obligationsTurnstileTokenRef.current = token
-                    setObligationsTurnstileToken(token)
-                    setObligationsError('')
-                  }}
-                  onExpire={() => {
-                    obligationsTurnstileTokenRef.current = null
-                    setObligationsTurnstileToken(null)
-                  }}
-                  options={{ theme: 'light' }}
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={isFetchingObligations || !obligationsTurnstileToken}
-                className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
-                  isFetchingObligations || !obligationsTurnstileToken
-                    ? 'bg-slate-300 text-white cursor-wait'
-                    : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
-                }`}
+          </div>
+        </div>
+        {/* HERO */}
+        <section className="w hx">
+          <h1 className="hd" aria-label="Automate your tax. Run your business.">
+            {["Automate your tax.", "Run your business."].map((line, i) => (
+              <span
+                key={line}
+                className={`hx-line l${i + 1}`}
+                aria-hidden="true"
               >
-                {isFetchingObligations ? (
-                  <>
-                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    Checking Obligations...
-                  </>
-                ) : (
-                  <>Check Obligations<span className="text-lg leading-none">&rarr;</span></>
-                )}
-              </button>
-            </form>
-          ) : (
-            <div className="mt-5 space-y-4">
-              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
-                <div className="bg-emerald-50 px-4 py-3 border-b border-emerald-100 flex items-center gap-2">
-                  <CheckCircle className="w-4 h-4 text-emerald-600" />
-                  <span className="text-sm font-semibold text-emerald-800">Obligations Found ({obligationsResult.length})</span>
-                </div>
-                <div className="p-4 space-y-2 max-h-64 overflow-y-auto">
-                  {obligationsResult.map((ob) => (
-                    <div key={ob.id} className="flex items-start justify-between p-3 bg-slate-50 border border-slate-100 rounded-lg">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-slate-800 truncate">{ob.name}</p>
-                        <p className="text-[10px] text-slate-500 font-mono uppercase">{ob.id}</p>
-                      </div>
-                      <span className="ml-3 px-2 py-0.5 rounded text-[10px] font-bold bg-white text-slate-600 border border-slate-200">
-                        {ob.type}
+                <span className="tp">
+                  <span className="gh">{line}</span>
+                  <span className="ov">{line}</span>
+                </span>
+              </span>
+            ))}
+          </h1>
+          <div className="hx-row">
+            <p>
+              Taxflow files your KRA returns on schedule. Start with our free
+              tools.
+            </p>
+            <div className="hx-cta">
+              <a href="#" className="btn ink">
+                Find my KRA PIN <span aria-hidden="true">→</span>
+              </a>
+              <a href="#tools" className="btn hx-ghost">
+                See all tools
+              </a>
+            </div>
+          </div>
+        </section>
+
+        {/* PRODUCT CONSOLE (looping demo) */}
+        <div className="w" style={{ paddingTop: "64px" }}>
+          <div className="cs" style={{ maxWidth: "1176px", margin: "0 auto" }}>
+            <div className="sb">
+              <div
+                className="hd"
+                style={{
+                  fontSize: "20px",
+                  fontWeight: "600",
+                  padding: "2px 12px 16px",
+                }}
+              >
+                Taxflow
+                <span style={{ color: "#1f4fd8" }}>.</span>
+              </div>
+              <div className="sbn">
+                <svg viewBox="0 0 24 24">
+                  <rect x="4" y="4" width="7" height="7" rx="1.5" />
+                  <rect x="13" y="4" width="7" height="7" rx="1.5" />
+                  <rect x="4" y="13" width="7" height="7" rx="1.5" />
+                  <rect x="13" y="13" width="7" height="7" rx="1.5" />
+                </svg>
+                Overview
+              </div>
+              <div className="sbn on">
+                <svg viewBox="0 0 24 24">
+                  <circle cx="6" cy="6" r="2" />
+                  <circle cx="18" cy="6" r="2" />
+                  <circle cx="12" cy="19" r="2" />
+                  <path d="M6 8v2a4 4 0 004 4h4a4 4 0 004-4V8M12 14v3" />
+                </svg>
+                Workflows
+              </div>
+              <div className="sbn">
+                <svg viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M10 8l6 4-6 4z" />
+                </svg>
+                Runs
+              </div>
+              <div className="sbn">
+                <svg viewBox="0 0 24 24">
+                  <path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z" />
+                  <path d="M9 12l2 2 4-4" />
+                </svg>
+                Verifications
+              </div>
+              <div className="sbn">
+                <svg viewBox="0 0 24 24">
+                  <path d="M5 4h14v16H5z" />
+                  <path d="M9 9h6M9 13h6M9 17h3" />
+                </svg>
+                Audit log
+              </div>
+              <div className="sbn">
+                <svg viewBox="0 0 24 24">
+                  <path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1" />
+                </svg>
+                Integrations
+              </div>
+              <div
+                className="mono"
+                style={{
+                  marginTop: "auto",
+                  padding: "14px 12px 0",
+                  color: "#8a96ad",
+                  fontSize: "10.5px",
+                }}
+              >
+                Sample workspace
+              </div>
+            </div>
+            <div>
+              <div className="bar">
+                <span>
+                  Workspace <span style={{ margin: "0 6px" }}>/</span>{" "}
+                  <b style={{ color: "#0f1b33", fontWeight: "500" }}>
+                    Workflows
+                  </b>
+                </span>
+                <span style={{ display: "flex" }}>
+                  <span className="tab t1">1 Describe</span>
+                  <span className="tab t2">2 Review</span>
+                  <span className="tab t3">3 Set up</span>
+                  <span className="tab t4">4 Run</span>
+                </span>
+              </div>
+              <div className="stage">
+                <div className="sc s1">
+                  <div
+                    className="hd"
+                    style={{ fontSize: "24px", fontWeight: "500" }}
+                  >
+                    New workflow
+                  </div>
+                  <div className="sub">
+                    Describe what should happen. Solora AI drafts the steps.
+                  </div>
+                  <div className="comp">
+                    <span
+                      className="pill"
+                      style={{ background: "#efe9ff", color: "#6a3df0" }}
+                    >
+                      ✦ Solora AI
+                    </span>
+                    <div className="pr">
+                      <span className="tp">
+                        <span className="gh">
+                          Every month, file my nil return and send the receipt
+                          to my WhatsApp
+                        </span>
+                        <span className="ov">
+                          Every month, file my nil return and send the receipt
+                          to my WhatsApp
+                        </span>
                       </span>
+                    </div>
+                    <div className="top" style={{ marginTop: "30px" }}>
+                      <span
+                        className="mono e e16"
+                        style={{
+                          color: "#5b6a86",
+                          display: "flex",
+                          gap: "8px",
+                          alignItems: "center",
+                        }}
+                      >
+                        <i
+                          style={{
+                            width: "8px",
+                            height: "8px",
+                            borderRadius: "50%",
+                            background: "#7c4dff",
+                          }}
+                        />
+                        Drafting steps…
+                      </span>
+                      <span
+                        className="ink"
+                        style={{
+                          borderRadius: "8px",
+                          padding: "10px 18px",
+                          fontSize: "14px",
+                          fontWeight: "500",
+                        }}
+                      >
+                        Build workflow
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ marginTop: "22px" }}>
+                    <span className="cp">Nil return automation</span>
+                    <span className="cp">Receipt delivery</span>
+                    <span className="cp">Obligation alerts</span>
+                  </div>
+                </div>
+                <div className="sc s2">
+                  <div className="top">
+                    <div>
+                      <div
+                        className="hd"
+                        style={{ fontSize: "24px", fontWeight: "500" }}
+                      >
+                        Review the steps
+                      </div>
+                      <div
+                        className="sub"
+                        style={{ position: "relative", height: "20px" }}
+                      >
+                        <span
+                          className="x"
+                          style={{ animation: "dr 26s infinite" }}
+                        >
+                          <i
+                            style={{
+                              width: "8px",
+                              height: "8px",
+                              borderRadius: "50%",
+                              background: "#7c4dff",
+                            }}
+                          />
+                          Solora is drafting…
+                        </span>
+                        <span
+                          className="x"
+                          style={{
+                            opacity: "0",
+                            color: "#0f6b3a",
+                            animation: "rd 26s infinite",
+                          }}
+                        >
+                          <i
+                            style={{
+                              width: "8px",
+                              height: "8px",
+                              borderRadius: "50%",
+                              background: "#22c55e",
+                            }}
+                          />
+                          5 steps ready
+                        </span>
+                      </div>
+                    </div>
+                    <span
+                      className="pill"
+                      style={{ background: "#eef1f6", color: "#5b6a86" }}
+                    >
+                      Draft
+                    </span>
+                  </div>
+                  <div style={{ marginTop: "22px" }}>
+                    <div className="rw e e1">
+                      <span className="tl">
+                        <svg viewBox="0 0 24 24">
+                          <rect x="4" y="5" width="16" height="15" rx="3" />
+                          <path d="M4 10h16M8 3v4M16 3v4" />
+                        </svg>
+                      </span>
+                      <div>
+                        <b>Schedule</b>
+                        <small>Monthly, 1st of the month, 08:00 EAT</small>
+                      </div>
+                      <span className="mono">Trigger</span>
+                    </div>
+                    <div className="rw e e2">
+                      <span className="tl">
+                        <svg viewBox="0 0 24 24">
+                          <path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z" />
+                          <path d="M9 12l2 2 4-4" />
+                        </svg>
+                      </span>
+                      <div>
+                        <b>Verify PIN</b>
+                        <small>Solora AI checks the PIN status</small>
+                      </div>
+                      <span className="mono">Verify</span>
+                    </div>
+                    <div className="rw e e3">
+                      <span className="tl">
+                        <svg viewBox="0 0 24 24">
+                          <circle cx="6" cy="6" r="2" />
+                          <circle cx="18" cy="6" r="2" />
+                          <circle cx="12" cy="19" r="2" />
+                          <path d="M6 8v2a4 4 0 004 4h4a4 4 0 004-4V8M12 14v3" />
+                        </svg>
+                      </span>
+                      <div>
+                        <b>Check obligations</b>
+                        <small>Branch if anything is still open</small>
+                      </div>
+                      <span className="mono">Branch</span>
+                    </div>
+                    <div className="rw e e4">
+                      <span className="tl">
+                        <svg viewBox="0 0 24 24">
+                          <path d="M7 3h7l4 4v14H7z" />
+                          <path d="M14 3v4h4M10 14l2 2 3-4" />
+                        </svg>
+                      </span>
+                      <div>
+                        <b>File nil return</b>
+                        <small>Submit to KRA iTax</small>
+                      </div>
+                      <span className="mono">Action</span>
+                    </div>
+                    <div className="rw e e5">
+                      <span className="tl">
+                        <svg viewBox="0 0 24 24">
+                          <path d="M4 12L20 4l-4 16-4-7z" />
+                        </svg>
+                      </span>
+                      <div>
+                        <b>Send receipt</b>
+                        <small>Deliver on WhatsApp</small>
+                      </div>
+                      <span className="mono">Notify</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="sc s3">
+                  <div
+                    className="hd"
+                    style={{ fontSize: "24px", fontWeight: "500" }}
+                  >
+                    Set it up
+                  </div>
+                  <div className="sub">
+                    Choose when it runs and where the receipt goes.
+                  </div>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1.15fr .85fr",
+                      gap: "28px",
+                      marginTop: "24px",
+                    }}
+                  >
+                    <div>
+                      <div className="fld e e6">
+                        <label>Schedule</label>
+                        <div>Monthly · 1st of the month · 08:00 EAT</div>
+                      </div>
+                      <div className="fld e e7">
+                        <label>Send receipt to</label>
+                        <div>WhatsApp · 07•• ••• 123</div>
+                      </div>
+                      <div className="fld e e8">
+                        <label>If a step fails</label>
+                        <div>Email me · you@example.com</div>
+                      </div>
+                      <div className="top" style={{ marginTop: "22px" }}>
+                        <span
+                          className="top"
+                          style={{ gap: "12px", justifyContent: "flex-start" }}
+                        >
+                          <span className="tgl">
+                            <i />
+                          </span>
+                          <b style={{ fontWeight: "500", fontSize: "15px" }}>
+                            Activate workflow
+                          </b>
+                        </span>{" "}
+                        <span
+                          style={{
+                            position: "relative",
+                            width: "132px",
+                            height: "40px",
+                          }}
+                        >
+                          <span
+                            className="ink"
+                            style={{
+                              position: "absolute",
+                              inset: "0",
+                              borderRadius: "8px",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              fontSize: "14px",
+                              fontWeight: "500",
+                              animation: "cb 26s infinite",
+                            }}
+                          >
+                            Activate
+                          </span>
+                          <span
+                            style={{
+                              position: "absolute",
+                              inset: "0",
+                              borderRadius: "8px",
+                              background: "#e1f6e8",
+                              color: "#0f6b3a",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              fontSize: "14px",
+                              fontWeight: "500",
+                              opacity: "0",
+                              animation: "cf 26s infinite",
+                            }}
+                          >
+                            Activated ✓
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        border: "1px solid #e2e6ee",
+                        borderRadius: "14px",
+                        padding: "20px",
+                        alignSelf: "start",
+                        background: "#fafbfc",
+                      }}
+                    >
+                      <span className="mono" style={{ color: "#5b6a86" }}>
+                        Summary
+                      </span>
+                      <div
+                        className="top"
+                        style={{ marginTop: "14px", fontSize: "14px" }}
+                      >
+                        <span style={{ color: "#5b6a86" }}>Steps</span>
+                        <b style={{ fontWeight: "500" }}>5</b>
+                      </div>
+                      <div
+                        className="top"
+                        style={{ marginTop: "10px", fontSize: "14px" }}
+                      >
+                        <span style={{ color: "#5b6a86" }}>Runs</span>
+                        <b style={{ fontWeight: "500" }}>Monthly</b>
+                      </div>
+                      <div
+                        className="top"
+                        style={{ marginTop: "10px", fontSize: "14px" }}
+                      >
+                        <span style={{ color: "#5b6a86" }}>Delivery</span>
+                        <b style={{ fontWeight: "500" }}>WhatsApp</b>
+                      </div>
+                      <div
+                        className="top"
+                        style={{ marginTop: "10px", fontSize: "14px" }}
+                      >
+                        <span style={{ color: "#5b6a86" }}>On failure</span>
+                        <b style={{ fontWeight: "500" }}>Email</b>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div className="sc s4" style={{ padding: "0" }}>
+                  <div
+                    className="mn"
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1.6fr 1fr",
+                      height: "100%",
+                    }}
+                  >
+                    <div style={{ padding: "26px 0 0" }}>
+                      <div className="top" style={{ padding: "0 16px 20px" }}>
+                        <div>
+                          <div
+                            className="hd"
+                            style={{ fontSize: "24px", fontWeight: "500" }}
+                          >
+                            Workflows
+                          </div>
+                          <div className="sub">
+                            Automations that run on a schedule or on an event.
+                          </div>
+                        </div>
+                      </div>
+                      <div className="tb h mono" style={{ fontSize: "11px" }}>
+                        <span>Name</span>
+                        <span>Trigger</span>
+                        <span>Last run</span>
+                        <span>Status</span>
+                      </div>
+                      <div
+                        className="tb r sel e e15"
+                        style={{
+                          animationName: "e15,nr",
+                          animationDuration: "26s,26s",
+                        }}
+                      >
+                        <b>Nil return · Monthly</b>
+                        <span className="g">1st of month, 08:00</span>
+                        <span
+                          className="g"
+                          style={{ position: "relative", height: "20px" }}
+                        >
+                          <span
+                            className="x ru"
+                            style={{
+                              animation: "ru 26s infinite",
+                              color: "#8a5a00",
+                            }}
+                          >
+                            Running…
+                          </span>
+                          <span
+                            className="x dn"
+                            style={{
+                              opacity: "0",
+                              animation: "dn 26s infinite",
+                            }}
+                          >
+                            Just now
+                          </span>
+                        </span>
+                        <span
+                          className="pill"
+                          style={{
+                            background: "#e1f6e8",
+                            color: "#0f6b3a",
+                            justifySelf: "start",
+                          }}
+                        >
+                          Active
+                        </span>
+                      </div>
+                      <div className="tb r">
+                        <b>Obligation alerts</b>
+                        <span className="g">Mondays, 07:30</span>
+                        <span className="g">14 Dec 2026</span>
+                        <span
+                          className="pill"
+                          style={{
+                            background: "#e1f6e8",
+                            color: "#0f6b3a",
+                            justifySelf: "start",
+                          }}
+                        >
+                          Active
+                        </span>
+                      </div>
+                      <div className="tb r">
+                        <b>Receipt delivery</b>
+                        <span className="g">When a return is filed</span>
+                        <span className="g">1 Dec 2026</span>
+                        <span
+                          className="pill"
+                          style={{
+                            background: "#e1f6e8",
+                            color: "#0f6b3a",
+                            justifySelf: "start",
+                          }}
+                        >
+                          Active
+                        </span>
+                      </div>
+                      <div className="tb r">
+                        <b>Rental income reminder</b>
+                        <span className="g">Monthly, 5th</span>
+                        <span className="g">Not run yet</span>
+                        <span
+                          className="pill"
+                          style={{
+                            background: "#eef1f6",
+                            color: "#5b6a86",
+                            justifySelf: "start",
+                          }}
+                        >
+                          Draft
+                        </span>
+                      </div>
+                      <div className="tb r">
+                        <b>Supplier verification</b>
+                        <span className="g">On demand</span>
+                        <span className="g">20 Nov 2026</span>
+                        <span
+                          className="pill"
+                          style={{
+                            background: "#fdf1d8",
+                            color: "#8a5a00",
+                            justifySelf: "start",
+                          }}
+                        >
+                          Paused
+                        </span>
+                      </div>
+                    </div>
+                    <div className="ds">
+                      <div className="top">
+                        <span
+                          className="hd"
+                          style={{ fontSize: "18px", fontWeight: "500" }}
+                        >
+                          Nil return · Monthly
+                        </span>
+                        <span
+                          className="pill"
+                          style={{
+                            background: "#e1f6e8",
+                            color: "#0f6b3a",
+                            justifySelf: "start",
+                          }}
+                        >
+                          Active
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          position: "relative",
+                          height: "20px",
+                          marginTop: "8px",
+                          fontSize: "13.5px",
+                          color: "#5b6a86",
+                        }}
+                      >
+                        <span
+                          className="x ru"
+                          style={{
+                            animation: "ru 26s infinite",
+                            color: "#8a5a00",
+                          }}
+                        >
+                          <i
+                            style={{
+                              width: "8px",
+                              height: "8px",
+                              borderRadius: "50%",
+                              background: "#f59e0b",
+                            }}
+                          />
+                          Running now…
+                        </span>
+                        <span
+                          className="x dn"
+                          style={{
+                            opacity: "0",
+                            animation: "dn 26s infinite",
+                            color: "#0f6b3a",
+                          }}
+                        >
+                          <i
+                            style={{
+                              width: "8px",
+                              height: "8px",
+                              borderRadius: "50%",
+                              background: "#22c55e",
+                            }}
+                          />
+                          Completed in 11s
+                        </span>
+                      </div>
+                      <div className="pbt">
+                        <div className="pbf" />
+                      </div>
+                      <ul className="tm">
+                        <li className="e e9">
+                          <i>✓</i>
+                          Schedule triggered
+                          <span>08:00:00</span>
+                        </li>
+                        <li className="e e10">
+                          <i>✓</i>
+                          PIN verified, status Active
+                          <span>08:00:02</span>
+                        </li>
+                        <li className="e e11">
+                          <i>✓</i>
+                          No open obligations
+                          <span>08:00:04</span>
+                        </li>
+                        <li className="e e12">
+                          <i>✓</i>
+                          Nil return filed on KRA iTax
+                          <span>08:00:09</span>
+                        </li>
+                        <li className="e e13">
+                          <i>✓</i>
+                          Receipt sent on WhatsApp
+                          <span>08:00:11</span>
+                        </li>
+                        <li className="e e14">
+                          <i className="sk">–</i>
+                          <span
+                            style={{
+                              color: "#8a96ad",
+                              fontFamily: "var(--font-inter),sans-serif",
+                              fontSize: "14px",
+                            }}
+                          >
+                            Alert owner by email, skipped
+                          </span>
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        {/* TOOLS */}
+        <section className="w hx-sec" id="tools">
+          <h2 className="hd h2">KRA tools, ready now.</h2>
+          <div className="hx-tools">
+            {tools.map(([icon, title, text, free]) => (
+              <a key={title} href="#">
+                <span className="top">
+                  <svg aria-hidden="true">
+                    <use href={`#${icon}`} />
+                  </svg>
+                  {free && <span className="pill">Free</span>}
+                </span>
+                <b>{title}</b>
+                <small>{text}</small>
+              </a>
+            ))}
+            <div>
+              <b>Coming soon</b>
+              <small>{soon.join(", ")}</small>
+            </div>
+          </div>
+        </section>
+
+        {/* WORKS WITH */}
+        <div className="w" style={{ paddingTop: "72px", textAlign: "center" }}>
+          <span className="mono" style={{ color: "#5b6a86" }}>
+            Connects to the systems you already use
+          </span>
+          <div
+            className="hd"
+            style={{
+              display: "flex",
+              gap: "56px",
+              justifyContent: "center",
+              flexWrap: "wrap",
+              marginTop: "26px",
+              fontSize: "24px",
+              color: "#33415c",
+              letterSpacing: "-.02em",
+            }}
+          >
+            <span>KRA iTax</span>
+            <span>eTIMS</span>
+            <span>M-Pesa</span>
+            <span>WhatsApp</span>
+            <span>Email</span>
+          </div>
+        </div>
+        {/* TURNOVER TAX AUTOMATION */}
+        <section className="w hx-sec">
+          <h2 className="hd h2">Turnover tax, from sale to PRN.</h2>
+          <p className="p tot-lead">
+            Connect your POS or sales system once. Taxflow checks your sales,
+            works out the tax, files the return and sends you the PRN to pay.
+          </p>
+          <div className="cs tot">
+            <div className="sb">
+              <div className="hd tot-logo">
+                Taxflow<span>.</span>
+              </div>
+              <div className="sbn">Overview</div>
+              <div className="sbn on">Workflows</div>
+              <div className="sbn">Runs</div>
+              <div className="sbn">Audit log</div>
+              <div className="sbn">Integrations</div>
+            </div>
+            <div>
+              <div className="bar">
+                <span>
+                  Workflows / <b>Turnover tax · Monthly</b>
+                </span>
+                <span className="tot-live">POS connected</span>
+              </div>
+              <div className="mn tot-main">
+                <div>
+                  <div className="tot-head">
+                    <b className="hd">Sales from your POS</b>
+                    <small>Each sale is sent to Taxflow as it happens</small>
+                  </div>
+                  <div className="tot-r h mono">
+                    <span>Sale</span>
+                    <span>Amount</span>
+                    <span>Check</span>
+                  </div>
+                  {sales.map(([id, amount], i) => (
+                    <div key={id} className={`tot-r a a${i + 1}`}>
+                      <span>{id}</span>
+                      <span>{amount}</span>
+                      <span className="pill">Valid</span>
                     </div>
                   ))}
+                  <div className="tot-r a a5 sum">
+                    <span>December total</span>
+                    <span>KES 400,000</span>
+                    <span />
+                  </div>
+                  <div className="tot-note a a12">
+                    <b>Turnover tax return filed</b>
+                    <p>Pay KES 6,000 on KRA by 20 Jan 2027</p>
+                    <p>PRN 2027••••••••••</p>
+                  </div>
+                </div>
+                <div className="ds">
+                  <div className="top">
+                    <b className="hd">Current run</b>
+                    <span className="tot-state">
+                      <span className="pill run">Running</span>
+                      <span className="pill done">Completed</span>
+                    </span>
+                  </div>
+                  <div className="pbt">
+                    <div className="tot-bar" />
+                  </div>
+                  <ul className="tm">
+                    {steps.map((step, i) => (
+                      <li key={step} className={`a a${i + 6}`}>
+                        <i>✓</i>
+                        {step}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               </div>
-
-              <button
-                onClick={resetObligationsForm}
-                className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
-              >
-                Check Another PIN
-              </button>
             </div>
-          )}
-
-          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
-            <p className="text-xs text-slate-400">
-              Powered by <span className="font-semibold text-slate-500">Xeco Group</span>
-            </p>
           </div>
-        </ModalOverlay>
-      )}
+          <p className="tot-foot">
+            Example run. Turnover tax is 1.5% of gross sales.
+          </p>
+        </section>
 
-      {/* ------------ TAX EXEMPTION FORM ------------ */}
-      {showExemptionForm && (
-        <ModalOverlay onClose={() => { setShowExemptionForm(false); resetExemptionForm() }} size="large">
-          <div className="text-center mb-6">
-            <div className="bg-amber-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-amber-100">
-              <ShieldAlert className="h-7 w-7 sm:h-8 sm:w-8 text-amber-600" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Tax Exemption Status</h2>
-            <p className="text-sm sm:text-base text-slate-500 mt-1">Check if you are exempted from paying Income Tax.</p>
+        {/* HOW IT WORKS */}
+        <div className="w" style={{ paddingTop: "128px" }}>
+          <div
+            style={{
+              textAlign: "center",
+              maxWidth: "680px",
+              margin: "0 auto 56px",
+            }}
+          >
+            <h2 className="hd h2">
+              From idea to running workflow in three steps.
+            </h2>
           </div>
-
-          <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200/60">
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Your data is processed in line with the Kenya Data Protection Act, 2019.{' '}
-              <a
-                href="/privacy"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
-              >
-                How we handle your data
-              </a>
-            </p>
-          </div>
-
-          {exemptionError && (
-            <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-red-700">{exemptionError}</p>
-            </div>
-          )}
-
-          {!exemptionResult ? (
-            <form className="space-y-4" onSubmit={handleExemptionSubmit}>
-              <div>
-                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                  KRA PIN <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={exemptionPin}
-                  onChange={(e) => setExemptionPin(e.target.value.toUpperCase())}
-                  placeholder="e.g. A020360004V"
-                  disabled={isFetchingExemption}
-                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
-                />
+          <div
+            className="c3"
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3,1fr)",
+              gap: "24px",
+            }}
+          >
+            <div className="card">
+              <div className="vis" style={{ background: "#efe9ff" }}>
+                <div className="mini">
+                  <span
+                    className="pill"
+                    style={{ background: "#efe9ff", color: "#6a3df0" }}
+                  >
+                    ✦ Solora AI
+                  </span>
+                  <div
+                    style={{
+                      marginTop: "12px",
+                      fontSize: "15px",
+                      lineHeight: "1.5",
+                    }}
+                  >
+                    Every month, file my nil return and send the receipt to my
+                    WhatsApp.
+                  </div>
+                </div>
               </div>
-
-              <div className="flex justify-start my-2">
-                <Turnstile
-                  ref={exemptionTurnstileRef}
-                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-                  onSuccess={(token) => {
-                    exemptionTurnstileTokenRef.current = token
-                    setExemptionTurnstileToken(token)
-                    setExemptionError('')
-                  }}
-                  onExpire={() => {
-                    exemptionTurnstileTokenRef.current = null
-                    setExemptionTurnstileToken(null)
-                  }}
-                  options={{ theme: 'light' }}
-                />
+              <div style={{ padding: "26px" }}>
+                <h3
+                  className="hd"
+                  style={{ margin: "0 0 8px", fontSize: "22px" }}
+                >
+                  1. Describe it
+                </h3>
+                <p className="p" style={{ fontSize: "15px" }}>
+                  Write the outcome in plain English. Solora drafts every step
+                  for you.
+                </p>
               </div>
-
-              <button
-                type="submit"
-                disabled={isFetchingExemption || !exemptionTurnstileToken}
-                className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
-                  isFetchingExemption || !exemptionTurnstileToken
-                    ? 'bg-slate-300 text-white cursor-wait'
-                    : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
-                }`}
-              >
-                {isFetchingExemption ? (
-                  <>
-                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    Checking Status...
-                  </>
-                ) : (
-                  <>Check Exemption Status<span className="text-lg leading-none">&rarr;</span></>
-                )}
-              </button>
-            </form>
-          ) : (
-            <div className="mt-5 space-y-4">
-              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
-                <div className={`px-4 py-3 border-b flex items-center gap-2 ${
-                  (exemptionResult.response_code === '200' && exemptionResult.cert_no)
-                    ? 'bg-emerald-50 border-emerald-100'
-                    : 'bg-red-50 border-red-100'
-                }`}>
-                  {(exemptionResult.response_code === '200' && exemptionResult.cert_no)
-                    ? <CheckCircle className="w-4 h-4 text-emerald-600" />
-                    : <AlertCircle className="w-4 h-4 text-red-600" />
-                  }
-                  <span className={`text-sm font-semibold ${
-                    (exemptionResult.response_code === '200' && exemptionResult.cert_no)
-                      ? 'text-emerald-800'
-                      : 'text-red-800'
-                  }`}>
-                    {(exemptionResult.response_code === '200' && exemptionResult.cert_no)
-                      ? 'Valid Exemption Certificate Found'
-                      : (exemptionResult.response_message || 'No Valid Exemption Certificate Found')}
+            </div>
+            <div className="card">
+              <div className="vis" style={{ background: "#e8eefc" }}>
+                <div className="mini">
+                  <div
+                    className="top"
+                    style={{
+                      paddingBottom: "9px",
+                      borderBottom: "1px solid #e9edf5",
+                    }}
+                  >
+                    <span style={{ color: "#5b6a86" }}>Taxpayer</span>
+                    <b>J**** M****</b>
+                  </div>
+                  <div
+                    className="top"
+                    style={{
+                      padding: "9px 0",
+                      borderBottom: "1px solid #e9edf5",
+                    }}
+                  >
+                    <span style={{ color: "#5b6a86" }}>KRA PIN</span>
+                    <b className="mono" style={{ fontSize: "12px" }}>
+                      A0••••••••Z
+                    </b>
+                  </div>
+                  <div className="top" style={{ paddingTop: "9px" }}>
+                    <span style={{ color: "#5b6a86" }}>Status</span>
+                    <span
+                      className="pill"
+                      style={{ background: "#e1f6e8", color: "#0f6b3a" }}
+                    >
+                      Active
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div style={{ padding: "26px" }}>
+                <h3
+                  className="hd"
+                  style={{ margin: "0 0 8px", fontSize: "22px" }}
+                >
+                  2. Review and verify
+                </h3>
+                <p className="p" style={{ fontSize: "15px" }}>
+                  Check each step, then verify PINs and obligations at the
+                  source.
+                </p>
+              </div>
+            </div>
+            <div className="card">
+              <div className="vis" style={{ background: "#e2f6ea" }}>
+                <div
+                  className="mini"
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "10px",
+                  }}
+                >
+                  <div className="top">
+                    <span>Nil return filed</span>
+                    <span
+                      className="mono"
+                      style={{ fontSize: "11px", color: "#5b6a86" }}
+                    >
+                      08:00:09
+                    </span>
+                  </div>
+                  <div className="top">
+                    <span>Receipt sent on WhatsApp</span>
+                    <span
+                      className="mono"
+                      style={{ fontSize: "11px", color: "#5b6a86" }}
+                    >
+                      08:00:11
+                    </span>
+                  </div>
+                  <span
+                    className="pill"
+                    style={{
+                      background: "#e1f6e8",
+                      color: "#0f6b3a",
+                      alignSelf: "flex-start",
+                    }}
+                  >
+                    Example run
                   </span>
                 </div>
-                {exemptionResult.response_code === '200' && exemptionResult.cert_no && (
-                  <div className="p-4 space-y-3 text-sm">
-                    <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-                      <span className="text-slate-500">Certificate No</span>
-                      <span className="font-mono font-bold text-slate-900">{exemptionResult.cert_no}</span>
-                    </div>
-                    <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-                      <span className="text-slate-500">Effective Date</span>
-                      <span className="font-medium text-slate-900">{exemptionResult.cert_eff_date}</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-500">Expiry Date</span>
-                      <span className="font-medium text-slate-900">{exemptionResult.cert_expiry_date}</span>
-                    </div>
-                  </div>
-                )}
               </div>
-
-              <button
-                onClick={resetExemptionForm}
-                className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
-              >
-                Check Another PIN
-              </button>
-            </div>
-          )}
-
-          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
-            <p className="text-xs text-slate-400">
-              Powered by <span className="font-semibold text-slate-500">Xeco Group</span>
-            </p>
-          </div>
-        </ModalOverlay>
-      )}
-
-      {/* ------------ MY TAX STATION FORM ------------ */}
-      {showStationForm && (
-        <ModalOverlay onClose={() => { setShowStationForm(false); resetStationForm() }} size="large">
-          <div className="text-center mb-6">
-            <div className="bg-teal-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-teal-100">
-              <MapPin className="h-7 w-7 sm:h-8 sm:w-8 text-teal-600" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">My Tax Station Office</h2>
-            <p className="text-sm sm:text-base text-slate-500 mt-1">Find the KRA tax station assigned to your PIN.</p>
-          </div>
-
-          <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200/60">
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Your data is processed in line with the Kenya Data Protection Act, 2019.{' '}
-              <a
-                href="/privacy"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
-              >
-                How we handle your data
-              </a>
-            </p>
-          </div>
-
-          {stationError && (
-            <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-red-700">{stationError}</p>
-            </div>
-          )}
-
-          {!stationResult ? (
-            <form className="space-y-4" onSubmit={handleStationSubmit}>
-              <div>
-                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                  KRA PIN <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={stationPin}
-                  onChange={(e) => setStationPin(e.target.value.toUpperCase())}
-                  placeholder="e.g. A020360004V"
-                  disabled={isFetchingStation}
-                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
-                />
-              </div>
-
-              <div className="flex justify-start my-2">
-                <Turnstile
-                  ref={stationTurnstileRef}
-                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-                  onSuccess={(token) => {
-                    stationTurnstileTokenRef.current = token
-                    setStationTurnstileToken(token)
-                    setStationError('')
-                  }}
-                  onExpire={() => {
-                    stationTurnstileTokenRef.current = null
-                    setStationTurnstileToken(null)
-                  }}
-                  options={{ theme: 'light' }}
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={isFetchingStation || !stationTurnstileToken}
-                className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
-                  isFetchingStation || !stationTurnstileToken
-                    ? 'bg-slate-300 text-white cursor-wait'
-                    : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
-                }`}
-              >
-                {isFetchingStation ? (
-                  <>
-                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    Finding your station...
-                  </>
-                ) : (
-                  <>Find My Tax Station<span className="text-lg leading-none">&rarr;</span></>
-                )}
-              </button>
-            </form>
-          ) : (
-            <div className="mt-5 space-y-4">
-              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
-                <div className="bg-teal-50 px-4 py-3 border-b border-teal-100 flex items-center gap-2">
-                  <CheckCircle className="w-4 h-4 text-teal-600" />
-                  <span className="text-sm font-semibold text-teal-800">Station Found</span>
-                </div>
-                <div className="p-4 space-y-3 text-sm">
-                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-                    <span className="text-slate-500">KRA PIN</span>
-                    <span className="font-mono font-bold text-[#0a2540]">{stationResult.kraPin}</span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-500">Tax Station</span>
-                    <span className="font-semibold text-slate-900">{stationResult.stationName}</span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                onClick={resetStationForm}
-                className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
-              >
-                Check Another PIN
-              </button>
-            </div>
-          )}
-
-          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
-            <p className="text-xs text-slate-400">
-              Powered by <span className="font-semibold text-slate-500">Xeco Group</span>
-            </p>
-          </div>
-        </ModalOverlay>
-      )}
-
-      {/* ------------ VERIFY KRA CERTIFICATES AND LICENSES FORM ------------ */}
-      {showVerifyCertForm && (
-        <ModalOverlay onClose={() => { setShowVerifyCertForm(false); resetVerifyCertForm() }} size="large">
-          <div className="text-center mb-6">
-            <div className="bg-rose-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-rose-100">
-              <Award className="h-7 w-7 sm:h-8 sm:w-8 text-rose-600" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Verify Certificates & Licenses</h2>
-            <p className="text-sm sm:text-base text-slate-500 mt-1">Verify Tax Compliance Certificates (TCC) and eTIMS Invoices.</p>
-          </div>
-
-          <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200/60">
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Your data is processed in line with the Kenya Data Protection Act, 2019.{' '}
-              <a
-                href="/privacy"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
-              >
-                How we handle your data
-              </a>
-            </p>
-          </div>
-
-          {certError && (
-            <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-red-700">{certError}</p>
-            </div>
-          )}
-
-          {!certResult ? (
-            <form className="space-y-4" onSubmit={handleVerifyCertSubmit}>
-
-              <div>
-                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                  Certificate Category <span className="text-red-500">*</span>
-                </label>
-                <div className="relative">
-                  <select
-                    value={certType}
-                    onChange={(e) => setCertType(e.target.value)}
-                    disabled={isVerifyingCert}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 appearance-none focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all cursor-pointer disabled:bg-slate-50 disabled:cursor-not-allowed"
-                  >
-                    <option value="tcc">Tax Compliance Certificate</option>
-                    <option value="etims">eTIMS Invoice</option>
-                  </select>
-                  <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
-                    <ChevronDown className="w-4 h-4" />
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                  {certType === 'tcc' ? 'Certificate Number' : 'Invoice Number'} <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={certNumber}
-                  onChange={(e) => setCertNumber(e.target.value.toUpperCase())}
-                  placeholder={certType === 'tcc' ? 'Certificate. No.' : 'eTims Invoice No.'}
-                  disabled={isVerifyingCert}
-                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                  KRA Pin Number <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={certPin}
-                  onChange={(e) => setCertPin(e.target.value.toUpperCase())}
-                  placeholder="KRA Pin. No."
-                  disabled={isVerifyingCert}
-                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
-                />
-              </div>
-
-              <div className="flex justify-start my-2">
-                <Turnstile
-                  ref={certTurnstileRef}
-                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-                  onSuccess={(token) => {
-                    certTurnstileTokenRef.current = token
-                    setCertTurnstileToken(token)
-                    setCertError('')
-                  }}
-                  onExpire={() => {
-                    certTurnstileTokenRef.current = null
-                    setCertTurnstileToken(null)
-                  }}
-                  options={{ theme: 'light' }}
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={isVerifyingCert || !certTurnstileToken}
-                className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
-                  isVerifyingCert || !certTurnstileToken
-                    ? 'bg-slate-300 text-white cursor-wait'
-                    : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
-                }`}
-              >
-                {isVerifyingCert ? (
-                  <>
-                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    Verifying...
-                  </>
-                ) : (
-                  <>Verify {certType === 'tcc' ? 'Certificate' : 'Invoice'}<span className="text-lg leading-none">&rarr;</span></>
-                )}
-              </button>
-            </form>
-          ) : (
-            <div className="mt-5 space-y-4">
-              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
-                <div className="bg-emerald-50 px-4 py-3 border-b border-emerald-100 flex items-center gap-2">
-                  <CheckCircle className="w-4 h-4 text-emerald-600" />
-                  <span className="text-sm font-semibold text-emerald-800">Verified Successfully</span>
-                </div>
-                <div className="p-4 space-y-3 text-sm">
-                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-                    <span className="text-slate-500">Taxpayer PIN</span>
-                    <span className="font-mono font-bold text-slate-900">{certResult.kraPIN}</span>
-                  </div>
-                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-                    <span className="text-slate-500">{certType === 'tcc' ? 'TCC Number' : 'Invoice Number'}</span>
-                    <span className="font-mono font-bold text-[#0a2540]">{certResult.tccNumber || certNumber}</span>
-                  </div>
-                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-                    <span className="text-slate-500">Status</span>
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                      certResult.tccStatus === 'Approved' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
-                    }`}>
-                      {certResult.tccStatus}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-                    <span className="text-slate-500">Issue Date</span>
-                    <span className="font-medium text-slate-900">{certResult.issueDate}</span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-500">Expiry Date</span>
-                    <span className="font-medium text-slate-900">{certResult.expiryDate}</span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                onClick={resetVerifyCertForm}
-                className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
-              >
-                Verify Another Document
-              </button>
-            </div>
-          )}
-
-          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
-            <p className="text-xs text-slate-400">
-              Powered by <span className="font-semibold text-slate-500">Xeco Group</span>
-            </p>
-          </div>
-        </ModalOverlay>
-      )}
-
-      {/* ------------ VERIFY KRA PIN FORM ------------ */}
-      {showVerifyForm && (
-        <ModalOverlay onClose={() => { setShowVerifyForm(false); resetVerifyForm() }} size="large">
-          <div className="text-center mb-6">
-            <div className="bg-violet-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-violet-100">
-              <ShieldCheck className="h-7 w-7 sm:h-8 sm:w-8 text-violet-600" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Verify KRA PIN</h2>
-            <p className="text-sm sm:text-base text-slate-500 mt-1">Confirm a KRA PIN and check its status instantly.</p>
-          </div>
-
-          <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200/60">
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Your data is processed in line with the Kenya Data Protection Act, 2019.{' '}
-              <a
-                href="/privacy"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
-              >
-                How we handle your data
-              </a>
-            </p>
-          </div>
-
-          {verifyError && (
-            <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-red-700">{verifyError}</p>
-            </div>
-          )}
-
-          {!verifyResult ? (
-            <form className="space-y-4" onSubmit={handleVerifySubmit}>
-              <div>
-                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                  KRA PIN <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={verifyPin}
-                  onChange={(e) => setVerifyPin(e.target.value.toUpperCase())}
-                  placeholder="e.g. A020360004V"
-                  disabled={isVerifying}
-                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
-                />
-              </div>
-
-              <div className="flex justify-start my-2">
-                <Turnstile
-                  ref={verifyTurnstileRef}
-                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-                  onSuccess={(token) => {
-                    verifyTurnstileTokenRef.current = token
-                    setVerifyTurnstileToken(token)
-                    setVerifyError('')
-                  }}
-                  onExpire={() => {
-                    verifyTurnstileTokenRef.current = null
-                    setVerifyTurnstileToken(null)
-                  }}
-                  options={{ theme: 'light' }}
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={isVerifying || !verifyTurnstileToken}
-                className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
-                  isVerifying || !verifyTurnstileToken
-                    ? 'bg-slate-300 text-white cursor-wait'
-                    : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
-                }`}
-              >
-                {isVerifying ? (
-                  <>
-                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    Verifying PIN...
-                  </>
-                ) : (
-                  <>Verify KRA PIN<span className="text-lg leading-none">&rarr;</span></>
-                )}
-              </button>
-            </form>
-          ) : (
-            <div className="mt-5 space-y-4">
-              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
-                <div className="bg-emerald-50 px-4 py-3 border-b border-emerald-100 flex items-center gap-2">
-                  <CheckCircle className="w-4 h-4 text-emerald-600" />
-                  <span className="text-sm font-semibold text-emerald-800">PIN Verified Successfully</span>
-                </div>
-                <div className="p-4 space-y-3 text-sm">
-                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-                    <span className="text-slate-500">Taxpayer Name</span>
-                    <span className="font-semibold text-slate-900">{verifyResult.taxpayerName}</span>
-                  </div>
-                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-                    <span className="text-slate-500">KRA PIN</span>
-                    <span className="font-mono font-bold text-[#0a2540]">{verifyResult.kraPin}</span>
-                  </div>
-                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-                    <span className="text-slate-500">Status</span>
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                      verifyResult.status === 'Active' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
-                    }`}>
-                      {verifyResult.status}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-500">Taxpayer Type</span>
-                    <span className="font-semibold text-slate-900">{verifyResult.taxpayerType}</span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                onClick={resetVerifyForm}
-                className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
-              >
-                Verify Another PIN
-              </button>
-            </div>
-          )}
-
-          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
-            <p className="text-xs text-slate-400">
-              Powered by <span className="font-semibold text-slate-500">Xeco Group</span>
-            </p>
-          </div>
-        </ModalOverlay>
-      )}
-
-      {/* Find My KRA PIN Form */}
-      {showFindPINForm && (
-        <ModalOverlay onClose={() => { setShowFindPINForm(false); resetPinForm() }} size="large">
-          <div className="text-center mb-6">
-            <div className="bg-sky-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-sky-100">
-              <Search className="h-7 w-7 sm:h-8 sm:w-8 text-sky-600" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">{lookupMode === 'pin' ? 'Request KRA PIN Certificate' : 'Find My KRA PIN'}</h2>
-            <p className="text-sm sm:text-base text-slate-500 mt-1">{lookupMode === 'pin' ? 'Request and download your certificate' : 'Retrieve your KRA PIN instantly'}</p>
-          </div>
-
-          <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200/60">
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Your data is processed in line with the Kenya Data Protection Act, 2019.{' '}
-              <a
-                href="/privacy"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
-              >
-                How we handle your data
-              </a>
-            </p>
-          </div>
-
-          {lookupMode === 'id' && (
-            <>
-              {pinError && (
-                <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
-                  <p className="text-sm text-red-700">{pinError}</p>
-                </div>
-              )}
-
-              <form className="space-y-4" onSubmit={handlePinSubmit}>
-                <div>
-                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                    ID / PASSPORT NUMBER <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={pinId}
-                    onChange={(e) => setPinId(e.target.value)}
-                    placeholder="e.g. 12345678"
-                    disabled={isLoadingPin || showPinResult}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all disabled:bg-slate-50 disabled:cursor-not-allowed"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">TAXPAYER TYPE</label>
-                  <div className="relative">
-                    <select
-                      value={taxpayerType}
-                      onChange={(e) => setTaxpayerType(e.target.value)}
-                      disabled={isLoadingPin || showPinResult}
-                      className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 appearance-none focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all cursor-pointer disabled:bg-slate-50 disabled:cursor-not-allowed"
-                    >
-                      {TAXPAYER_TYPES.map((t) => (
-                        <option key={t.code} value={t.code}>{t.label}</option>
-                      ))}
-                    </select>
-                    <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
-                      <ChevronRight className="w-4 h-4 rotate-90" />
-                    </div>
-                  </div>
-                </div>
-
-                {!showPinResult && !isLoadingPin && (
-                  <div className="pt-1">
-                    <label className="flex items-start gap-3 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={agreedToTerms}
-                        onChange={(e) => {
-                          setAgreedToTerms(e.target.checked)
-                          if (e.target.checked) setPinError('')
-                        }}
-                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0a2540] focus:ring-[#0a2540] cursor-pointer"
-                      />
-                      <span className="text-xs sm:text-sm text-slate-600 leading-snug">
-                        I agree to submit my information and accept the{' '}
-                        <a
-                          href="/terms"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          Terms and Conditions
-                        </a>.
-                      </span>
-                    </label>
-                  </div>
-                )}
-
-                {!showPinResult && (
-                  <>
-                    <div className="flex justify-start my-2">
-                      <Turnstile
-                        ref={pinTurnstileRef}
-                        siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-                        onSuccess={(token) => {
-                          pinTurnstileTokenRef.current = token
-                          setPinTurnstileToken(token)
-                          setPinError('')
-                        }}
-                        onExpire={() => {
-                          pinTurnstileTokenRef.current = null
-                          setPinTurnstileToken(null)
-                        }}
-                        options={{ theme: 'light' }}
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={isLoadingPin || !pinTurnstileToken || !agreedToTerms}
-                      className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
-                        isLoadingPin || !pinTurnstileToken || !agreedToTerms
-                          ? 'bg-slate-300 text-white cursor-wait'
-                          : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
-                      }`}
-                    >
-                      {isLoadingPin ? (
-                        <>
-                          <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                          </svg>
-                          Fetching your KRA PIN...
-                        </>
-                      ) : (
-                        <>Find My KRA PIN<span className="text-lg leading-none">&rarr;</span></>
-                      )}
-                    </button>
-                  </>
-                )}
-              </form>
-
-              {isLoadingPin && !showPinResult && (
-                <div className="mt-5 space-y-4 animate-pulse">
-                  <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
-                    <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
-                      <div className="w-4 h-4 rounded-full bg-slate-200" />
-                      <div className="h-4 w-24 bg-slate-200 rounded" />
-                    </div>
-                    <div className="p-4 space-y-3">
-                      <div className="flex justify-between items-center border-b border-slate-100 pb-2">
-                        <div className="h-4 w-20 bg-slate-200 rounded" />
-                        <div className="h-4 w-32 bg-slate-200 rounded" />
-                      </div>
-                      <div className="flex justify-between items-center border-b border-slate-100 pb-2">
-                        <div className="h-4 w-16 bg-slate-200 rounded" />
-                        <div className="h-4 w-28 bg-slate-200 rounded" />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {showPinResult && pinResult && (
-                <div className="mt-5 space-y-4">
-                  <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
-                    <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
-                      <CheckCircle className="w-4 h-4 text-emerald-500" />
-                      <span className="text-sm font-semibold text-slate-800">PIN Found</span>
-                    </div>
-                    <div className="p-4 space-y-3 text-sm">
-                      <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-                        <span className="text-slate-500">Taxpayer</span>
-                        <span className="font-semibold text-slate-900">{maskName(pinResult.taxpayerName)}</span>
-                      </div>
-                      <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-                        <span className="text-slate-500">KRA PIN</span>
-                        <div className="flex items-center gap-2 relative">
-                          <span className="font-mono font-bold text-[#0a2540] text-base">{pinResult.kraPin}</span>
-                          <button onClick={handleCopyPin} className="text-slate-400 hover:text-slate-600 p-1" title="Copy PIN">
-                            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                            </svg>
-                          </button>
-                          {copied && <span className="absolute -top-8 right-0 text-xs text-white font-medium bg-slate-800 px-2 py-1 rounded shadow-sm">Copied!</span>}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-
-
-
-                  {reprintFlow === 'idle' && isReprintWindowOpen() && (
-                    <button
-                      onClick={handleGoToReprint}
-                      className="w-full bg-white border border-emerald-500 text-emerald-700 font-semibold text-sm py-3 rounded-xl hover:bg-emerald-50 transition-all flex items-center justify-center gap-2 shadow-sm"
-                    >
-                      <Download className="w-4 h-4" />
-                      Reprint KRA Certificate
-                    </button>
-                  )}
-
-                  <button
-                    onClick={resetPinForm}
-                    className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
-                  >
-                    Fetch Another PIN
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-
-          {lookupMode === 'pin' && (
-            <>
-              {reprintOnlyError && reprintFlow !== 'error' && (
-                <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
-                  <p className="text-sm text-red-700">{reprintOnlyError}</p>
-                </div>
-              )}
-
-              <form className="space-y-4" onSubmit={handlePinModeSubmit}>
-                <div>
-                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                    KRA PIN <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={pinId}
-                    onChange={(e) => setPinId(e.target.value.toUpperCase())}
-                    placeholder="e.g. A0123456789Z"
-                    disabled={isPaymentBusy || reprintFlow === 'success'}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
-                  />
-                  <p className="mt-1.5 text-[11px] text-slate-500">
-                    Enter the KRA PIN you already have. We'll request the certificate from KRA and send it to you on WhatsApp and email.
-                  </p>
-                </div>
-
-                {/* Email (required by KRA request) */}
-                <div>
-                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                    Email Address <span className="text-red-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <Mail className="h-4 w-4 text-slate-400" />
-                    </div>
-                    <input
-                      type="email"
-                      required
-                      value={reprintOnlyEmail}
-                      onChange={(e) => setReprintOnlyEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      disabled={isPaymentBusy || reprintFlow === 'success'}
-                      className="w-full bg-white border border-slate-300 rounded-xl pl-10 pr-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all disabled:bg-slate-50 disabled:cursor-not-allowed"
-                    />
-                  </div>
-                  <p className="mt-1.5 text-[11px] text-slate-500">
-                    A copy of your certificate will also be sent here.
-                  </p>
-                </div>
-
-                {/* WhatsApp delivery number */}
-                <div>
-                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                    WhatsApp Number <span className="text-red-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <MessageCircle className="h-4 w-4 text-slate-400" />
-                    </div>
-                    <input
-                      type="tel"
-                      required
-                      value={reprintOnlyWhatsApp}
-                      onChange={(e) => setReprintOnlyWhatsApp(e.target.value)}
-                      placeholder="e.g. 0712345678"
-                      disabled={isPaymentBusy || reprintFlow === 'success'}
-                      className="w-full bg-white border border-slate-300 rounded-xl pl-10 pr-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all disabled:bg-slate-50 disabled:cursor-not-allowed"
-                    />
-                  </div>
-                  <p className="mt-1.5 text-[11px] text-slate-500">
-                    Your certificate will be sent to this WhatsApp number.
-                  </p>
-                </div>
-
-                {/* M-Pesa Payment Number */}
-                <div>
-                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                    M-Pesa Payment Number <span className="text-red-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <Smartphone className="h-4 w-4 text-slate-400" />
-                    </div>
-                    <input
-                      type="tel"
-                      required
-                      value={reprintOnlyPaymentNo}
-                      onChange={(e) => setReprintOnlyPaymentNo(e.target.value)}
-                      placeholder="e.g. 0712345678"
-                      disabled={isPaymentBusy || reprintFlow === 'success'}
-                      className="w-full bg-white border border-slate-300 rounded-xl pl-10 pr-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all disabled:bg-slate-50 disabled:cursor-not-allowed"
-                    />
-                  </div>
-                  <p className="mt-1.5 text-[11px] text-slate-500">
-                    You will receive an M-Pesa STK push for KES {REPRINT_FEE}.
-                  </p>
-                </div>
-
-                {/* Fee Summary */}
-                <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/60 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-600">Certificate Reprint Fee</span>
-                  <span className="text-sm font-bold text-[#0a2540]">KES {REPRINT_FEE}.00</span>
-                </div>
-
-                {/* Pay button - ENABLED */}
-                <button
-                  type="submit"
-                  disabled={isPaymentBusy || reprintFlow === 'success'}
-                  className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
-                    isPaymentBusy || reprintFlow === 'success'
-                      ? 'bg-slate-300 text-white cursor-wait'
-                      : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
-                  }`}
+              <div style={{ padding: "26px" }}>
+                <h3
+                  className="hd"
+                  style={{ margin: "0 0 8px", fontSize: "22px" }}
                 >
-                  {reprintFlow === 'processing' ? (
-                    <>
-                      <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                      </svg>
-                      Initiating M-Pesa...
-                    </>
-                  ) : reprintFlow === 'pending' ? (
-                    <>Waiting for Payment Confirmation...</>
-                  ) : reprintFlow === 'success' ? (
-                    <>
-                      <CheckCircle className="w-5 h-5" />
-                      Payment Successful!
-                    </>
-                  ) : (
-                    <>Pay &amp; Download<span className="text-lg leading-none">&rarr;</span></>
-                  )}
-                </button>
-              </form>
-            </>
-          )}
-
-          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
-            <p className="text-xs text-slate-400">
-              Powered by <span className="font-semibold text-slate-500">Xeco Group</span>
-            </p>
+                  3. Run and keep the record
+                </h3>
+                <p className="p" style={{ fontSize: "15px" }}>
+                  It runs on schedule and logs every step for you or your
+                  accountant.
+                </p>
+              </div>
+            </div>
           </div>
-        </ModalOverlay>
-      )}
-      <PaymentStatusModal
-        flow={reprintFlow}
-        amount={REPRINT_FEE}
-        elapsedSeconds={Math.floor(reprintPollCount * 2.5)}
-        success={reprintSuccess}
-        error={reprintOnlyError || reprintError}
-        onDone={resetReprintForm}
-        onRetry={handlePaymentRetry}
-        onCheckAgain={handleCheckAgain}
-        onClose={handlePaymentRetry}
-      />
-      <PricingModal
-        isOpen={showPricingModal}
-        onClose={() => setShowPricingModal(false)}
-        onStartFree={() => { window.location.href = '/signup' }}
-      />
-    </div>
-  )
-}
-
-// --- Helper Components (Placeholder for existing ModalOverlay) ---
-function ModalOverlay({ children, onClose, size = 'default' }: { children: React.ReactNode, onClose: () => void, size?: 'default' | 'large' }) {
-  return (
-    <div className="fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto" onClick={onClose}>
-      <div
-        className={`bg-white rounded-[2rem] shadow-2xl w-full relative my-auto ${size === 'large' ? 'max-w-lg' : 'max-w-md'}`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="p-6 sm:p-8">
-          {children}
         </div>
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors"
+        {/* CTA */}
+        <div
+          className="w"
+          style={{ paddingTop: "112px", paddingBottom: "112px" }}
         >
-          <X className="h-5 w-5" />
-        </button>
+          <div
+            style={{
+              background: "#f3f0ff",
+              borderRadius: "32px",
+              padding: "80px 48px",
+              textAlign: "center",
+            }}
+          >
+            <h2 className="hd h2" style={{ fontSize: "52px" }}>
+              Put your tax on autopilot.
+            </h2>
+            <p
+              className="p"
+              style={{
+                margin: "16px auto 0",
+                maxWidth: "520px",
+                fontSize: "18px",
+              }}
+            >
+              Start with a free PIN lookup, or talk to us about automating your
+              filings.
+            </p>
+            <div
+              style={{
+                display: "flex",
+                gap: "12px",
+                justifyContent: "center",
+                marginTop: "32px",
+                flexWrap: "wrap",
+              }}
+            >
+              <a href="#" className="btn ink">
+                Start free
+              </a>
+              <a
+                href="#"
+                className="btn"
+                style={{ border: "1.5px solid #c9c2ee", background: "#fff" }}
+              >
+                Talk to sales
+              </a>
+            </div>
+          </div>
+        </div>
+        {/* FOOTER */}
+        <div style={{ background: "#f7f9fd", borderTop: "1px solid #e4e9f2" }}>
+          <div
+            className="w ft"
+            style={{ paddingTop: "64px", paddingBottom: "32px" }}
+          >
+            <div
+              className="c4"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1.5fr 1fr 1fr 1fr",
+                gap: "40px",
+              }}
+            >
+              <div>
+                <div className="hd" style={{ fontSize: "24px" }}>
+                  Taxflow
+                  <span style={{ color: "#1f4fd8" }}>.</span>
+                </div>
+                <p
+                  style={{
+                    margin: "14px 0 0",
+                    maxWidth: "300px",
+                    lineHeight: "1.6",
+                    color: "#4b5873",
+                    fontSize: "15px",
+                  }}
+                >
+                  Tax automation for Kenya. Official KRA Ushuru Mashinani
+                  Partner.
+                </p>
+              </div>
+              <div>
+                <span className="mono" style={{ color: "#5b6a86" }}>
+                  Products
+                </span>
+                <a href="#">Find My KRA PIN</a>
+                <a href="#">Verify KRA PIN</a>
+                <a href="#">Check My Obligations</a>
+              </div>
+              <div>
+                <span className="mono" style={{ color: "#5b6a86" }}>
+                  Services
+                </span>
+                <a href="#">Solora AI</a>
+                <a href="#">Nil Tax Automation</a>
+                <a href="#">eTIMS</a>
+              </div>
+              <div>
+                <span className="mono" style={{ color: "#5b6a86" }}>
+                  Company
+                </span>
+                <a href="#">Pricing</a>
+                <a href="#">Contact</a>
+                <a href="#">{"Terms & Conditions"}</a>
+                <a href="#">Privacy Policy</a>
+              </div>
+            </div>
+            <div
+              className="top"
+              style={{
+                flexWrap: "wrap",
+                gap: "12px",
+                marginTop: "48px",
+                paddingTop: "22px",
+                borderTop: "1px solid #e4e9f2",
+                fontSize: "13px",
+                color: "#5b6a86",
+              }}
+            >
+              <span>© 2026 Taxflow Africa. All rights reserved.</span>
+              <span>Powered by Xeco Group</span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
-  )
+  );
 }
