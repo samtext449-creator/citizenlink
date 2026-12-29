@@ -28,6 +28,23 @@ function normalizeKenyanPhone(input: string): string {
   return digits
 }
 
+// Stable stringify matching payment-engine's canonicalization
+function stableStringify(obj: unknown): string {
+  if (obj === null || typeof obj !== 'object') {
+    return JSON.stringify(obj)
+  }
+  if (Array.isArray(obj)) {
+    return '[' + obj.map(stableStringify).join(',') + ']'
+  }
+  const sortedKeys = Object.keys(obj as Record<string, unknown>).sort()
+  const parts: string[] = []
+  for (const key of sortedKeys) {
+    if (key === 'signature' || key === 'x-signature') continue
+    parts.push(JSON.stringify(key) + ':' + stableStringify((obj as Record<string, unknown>)[key]))
+  }
+  return '{' + parts.join(',') + '}'
+}
+
 async function getIdentity(req: NextRequest): Promise<{ id: string; email: string | null } | null> {
   const authUrl = process.env.AUTH_ENGINE_URL
   const session = req.cookies.get('xeco_session')?.value
@@ -90,6 +107,28 @@ export async function POST(req: NextRequest) {
     }
 
     const db = createClient(dbUrl, dbKey)
+
+    // ── Fetch active API key for this merchant ──────────────────────────
+    const { data: keyRow, error: keyErr } = await db
+      .from('api_keys')
+      .select('api_key, api_secret')
+      .eq('merchant_id', Number(merchantId))
+      .eq('is_active', true)
+      .is('revoked_at', null)
+      .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+      .eq('environment', 'production')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+
+    if (keyErr || !keyRow?.api_key) {
+      console.error('[topup] no active api key for merchant', merchantId, keyErr)
+      return NextResponse.json(
+        { success: false, error: { code: 'NO_API_KEY', message: 'Payment credentials not configured for this account.' } },
+        { status: 400 }
+      )
+    }
+
     const reference = `TOK-${merchantId}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`
 
     const { data: created, error: createErr } = await db
@@ -106,19 +145,43 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    // ── Prepare payload & auth headers for payment-engine ───────────────
+    const payload = {
+      reference,
+      merchantId,
+      amount: pkg.amount,
+      phoneNumber: whatsapp, // normalized phone (payment-engine expects phoneNumber)
+      phone: whatsapp,       // also include `phone` for compatibility
+      userId: merchantId,
+      idempotencyKey: reference, // min 10 chars, unique per topup
+      businessShortcode: String(process.env.XECOFLOW_MPESA_SHORTCODE || ''),
+    }
+
+    const timestamp = Math.floor(Date.now() / 1000).toString()
+    const nonce = crypto.randomBytes(24).toString('base64url') // 32 chars, matches [A-Za-z0-9_-]{16,128}
+    const bodyString = stableStringify(payload)
+    const canonicalString = `${timestamp}.${nonce}.POST./v1/kratax/tokens/initiate.${bodyString}`
+
+    const signature = crypto
+      .createHmac('sha256', keyRow.api_secret || '')
+      .update(canonicalString)
+      .digest('hex')
+
     let payRes: Response
     try {
       payRes = await fetch(`${PAY_BASE}/v1/kratax/tokens/initiate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          reference,
-          merchantId,
-          amount: pkg.amount,
-          phone: phoneRaw,
-        }),
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': keyRow.api_key,
+          'x-timestamp': timestamp,
+          'x-nonce': nonce,
+          'x-signature': signature,
+        },
+        body: JSON.stringify(payload),
       })
-    } catch {
+    } catch (e) {
+      console.error('[topup] pay unreachable', e)
       await db.from('service_token_topups').update({ status: 'failed' }).eq('id', created.id)
       return NextResponse.json(
         { success: false, error: { code: 'PAY_UNREACHABLE', message: 'Could not reach the payment service.' } },
@@ -160,4 +223,3 @@ export async function POST(req: NextRequest) {
     )
   }
 }
-
