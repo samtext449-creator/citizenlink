@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 const PAY_BASE =
   process.env.XECOFLOW_PAY_URL ||
   process.env.NEXT_PUBLIC_XECOFLOW_PAY_URL ||
-  'https://xecoflow-pay.onrender.com'
+  'https://xecoflow-pay-lgb7.onrender.com'
 
 export async function GET(_: NextRequest, { params }: { params: Promise<{ reference: string }> }) {
   try {

@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 const PAY_BASE =
   process.env.XECOFLOW_PAY_URL ||
   process.env.NEXT_PUBLIC_XECOFLOW_PAY_URL ||
-  'https://xecoflow-pay.onrender.com'
+  'https://xecoflow-pay-lgb7.onrender.com'
 
 // price × 2 = tokens
 const PACKAGES: Record<string, { tokens: number; amount: number }> = {
