@@ -1,810 +1,2554 @@
-﻿"use client";
+﻿'use client'
 
-import { Inter } from "next/font/google";
-import { useEffect, useRef, useState } from "react";
-import Footer from "../components/Footer";
+import { useState, useEffect, useRef } from 'react'
+import Link from 'next/link'
+import {
+  ArrowRight,
+  ChevronRight,
+  FileText,
+  X,
+  CheckCircle,
+  Download,
+  Search,
+  AlertCircle,
+  Clock as ClockIcon,
+  MapPin,
+  Navigation,
+  ExternalLink,
+  Smartphone,
+  ShieldCheck,
+  ChevronLeft,
+  FileCheck,
+  Home,
+  UserCheck,
+  Receipt,
+  ChevronDown,
+  Award,
+  ShieldAlert,
+  Mail,
+  MessageCircle
+} from 'lucide-react'
+import { getKraErrorMessage } from '@/lib/krataxErrors'
 
-const inter = Inter({ subsets: ["latin"] });
+import Navbar from '@/components/Navbar'
+import PaymentStatusModal from '@/components/PaymentStatusModal'
 
-const community = [
-  "IMARA CREDIT",
-  "XECO DEVELOPERS",
-  "AZAM TECHNOLOGY",
-  "CYBER WORLD",
-  "SPEEDMAX SYSTEMS",
-  "KIMSHOW MEDICAL",
-  "MIMWA SECURITY",
-  "MINGU & ADVOCATES",
-  "KIDO ACCOUNTING AGENCY",
-  "XECO GROUP",
-];
+// --- Config -------------
+const XECOFLOW_PAY_BASE = process.env.NEXT_PUBLIC_XECOFLOW_PAY_URL || 'https://xecoflow-pay.onrender.com'
 
-type Tool = {
-  title: string;
-  text: string;
-  action: string;
-  icon: string;
-  free?: boolean;
-  featured?: boolean;
-};
+const TAXPAYER_TYPES = [
+  { label: 'Kenyan Citizen', code: 'KE' },
+  { label: 'Kenyan Resident', code: 'NKE' },
+  { label: 'Non-Resident', code: 'NKENR' },
+  { label: 'Company', code: 'COMP' },
+]
 
-const toolGroups: { heading: string; tools: Tool[] }[] = [
-  {
-    heading: "KRA PIN",
-    tools: [
-      { title: "Find my KRA PIN", text: "Get your PIN using your ID or taxpayer details.", action: "Find PIN", icon: "M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5", free: true, featured: true },
-      { title: "Verify a KRA PIN", text: "Check that a PIN is registered, valid and active.", action: "Verify PIN", icon: "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4" },
-      { title: "Get a PIN certificate", text: "Request and download a PDF copy.", action: "Request certificate", icon: "M12 3v12M7 10l5 5 5-5M4 20h16" },
-    ],
-  },
-  {
-    heading: "Compliance checks",
-    tools: [
-      { title: "My tax obligations", text: "See what is active on a PIN, such as VAT or turnover tax.", action: "Check obligations", icon: "M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1" },
-      { title: "Verify certificates and invoices", text: "Spot fake Tax Compliance Certificates and eTIMS invoices.", action: "Verify document", icon: "M7 3h7l4 4v14H7zM14 3v4h4M10 14l2 2 3-4" },
-      { title: "Tax exemption status", text: "Check if an organisation is exempt from income tax.", action: "Check exemption", icon: "M12 3a9 9 0 100 18 9 9 0 000-18zM8 12l3 3 5-6" },
-    ],
-  },
-  {
-    heading: "Filing and records",
-    tools: [
-      { title: "File my returns", text: "File your nil, VAT, turnover or income tax return.", action: "File return", icon: "M7 3h7l4 4v14H7zM14 3v4h4M12 18v-7M9 14l3-3 3 3" },
-      { title: "My last filing year", text: "See the latest return period on record.", action: "Check filing year", icon: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5" },
-      { title: "My tax station", text: "Find your assigned KRA station and service office.", action: "Find station", icon: "M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 7a2 2 0 100 4 2 2 0 000-4z" },
-    ],
-  },
-];
+// Support WhatsApp number (digits only, international format, no + or spaces)
+const SUPPORT_WHATSAPP = '254184790476'
+const SUPPORT_MESSAGE = 'Hello Taxflow Support, I need help with...'
+const SUPPORT_URL = `https://wa.me/${SUPPORT_WHATSAPP}?text=${encodeURIComponent(SUPPORT_MESSAGE)}`
 
-const steps = [
-  ["Describe it", "Write the outcome in plain English. Solora AI drafts the steps."],
-  ["Review and verify", "Check each step, then verify PINs and obligations at the source."],
-  ["Run and keep the record", "It runs on schedule and logs every step for you or your accountant."],
-];
+const REPRINT_FEE = 25
+const REPRINT_WINDOW = { startHour: 8, startMin: 0, endHour: 18, endMin: 30 }
 
-const css = `
-html{scroll-behavior:smooth}body{margin:0}
-.tf{color:#111114;background:#fff;line-height:1.5}
-.tf *{box-sizing:border-box}
-.tf a{color:inherit;text-decoration:none}
-.tf a:focus-visible{outline:2px solid #71717a;outline-offset:2px}
-.w{max-width:1200px;margin:0 auto;padding:0 24px}
-.row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
-.between{justify-content:space-between}
-header{position:sticky;top:0;z-index:2;background:#fff;border-bottom:1px solid #eee}
-header .w{height:68px;flex-wrap:nowrap}
-header .row{flex-wrap:nowrap;flex-shrink:0}
-.logo{font-size:22px;font-weight:600;letter-spacing:-.03em;white-space:nowrap}
-nav{display:flex;gap:24px;font-size:14px;white-space:nowrap}
-.btn{display:inline-block;padding:11px 18px;border:1px solid transparent;border-radius:4px;font-size:14px;font-weight:500;white-space:nowrap}
-.dark{background:#111114}.tf a.dark{color:#fff}
-.line{border-color:#111114}
-h1,h2,h3{margin:0;font-weight:500;letter-spacing:-.035em;line-height:1.08}
-h1{font-size:clamp(40px,7vw,72px)}
-h2{font-size:clamp(28px,4vw,40px);margin-bottom:32px}
-h3{font-size:18px;letter-spacing:-.02em}
-.muted{color:#62626a}
-.sec-sub{margin:-20px 0 32px;font-size:16px}
-.hero{position:relative;isolation:isolate;padding-top:80px}
-.hero::before{content:"";position:absolute;inset:0 0 -40px;z-index:-1;background-image:linear-gradient(#edf0f6 1px,transparent 1px),linear-gradient(90deg,#edf0f6 1px,transparent 1px);background-size:32px 32px;-webkit-mask-image:radial-gradient(60% 80% at 70% 60%,#000,transparent);mask-image:radial-gradient(60% 80% at 70% 60%,#000,transparent)}
-.hero h1{max-width:1060px;font-size:clamp(34px,5vw,62px);line-height:1.1;text-wrap:balance}
-.hero>div>p{font-size:19px;margin:24px 0 28px}
-.comm{margin-top:44px;margin-bottom:12px;padding:14px 0;display:flex;align-items:center;gap:36px;font-size:14px;overflow:hidden}
-.comm-label{flex:none;color:#111114;font-weight:400;letter-spacing:.03em;white-space:nowrap}
-.comm-track-wrap{flex:1;min-width:0;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
-.comm-track{display:flex;width:max-content;animation:tf-marquee 28s linear infinite}
-.comm-track:hover{animation-play-state:paused}
-.comm-group{display:flex;align-items:center;gap:48px;padding-right:48px}
-.comm-item{font-size:15px;font-weight:600;letter-spacing:.02em;color:#333339;white-space:nowrap}
-@keyframes tf-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
-@media(prefers-reduced-motion:reduce){.comm-track{animation:none}}
-.tag{font-size:12px;padding:3px 8px;border-radius:4px;background:#efeff1;color:#333339}
-.sec{padding-top:64px;scroll-margin-top:68px}
-.groups{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:start}
-.group{display:flex;flex-direction:column;gap:10px}
-.group h3{font-size:15px;font-weight:600;margin-bottom:4px}
-.tool{display:flex;gap:14px;padding:18px;border:1px solid #e6e6ea;border-radius:6px;transition:border-color .18s ease,background .18s ease}
-.tool:hover{border-color:#1d4ed8;background:#f5f9ff}
-.tool svg{flex:none;width:22px;height:22px;margin-top:1px;fill:none;stroke:#1d4ed8;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.tool-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
-.tool-title{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;font-size:16px;font-weight:600;line-height:1.35}
-.tool-text{font-size:14px;color:#62626a}
-.tool-action{margin-top:4px;font-size:14px;font-weight:600;color:#1d4ed8}
-.free{font-size:12px;font-weight:500;padding:2px 8px;border-radius:4px;background:#dcfce7;color:#166534}
-.tool.featured{background:#111114;border-color:#111114;color:#fff}
-.tool.featured .tool-text{color:#c9c9d1}
-.tool.featured svg{stroke:#93c5fd}
-.tool.featured .tool-action{align-self:flex-start;background:#fff;color:#111114;padding:9px 14px;border-radius:4px;margin-top:8px}
-.three{display:grid;grid-template-columns:repeat(3,1fr);gap:32px}
-.three>div{border-top:1px solid #111114;padding-top:20px}
-.cta{margin-top:112px;padding:56px 48px;border-radius:6px;background:#111114;color:#fff}
-.cta h2{margin-bottom:24px}
-.cta a.btn{background:#fff;color:#111114}
-@media(max-width:1024px){nav{gap:16px}}
-@media(max-width:900px){nav{display:none}.three,.groups{grid-template-columns:1fr}.groups{gap:28px}.hero{padding-top:56px}.sec{padding-top:56px}}
-@media(max-width:560px){.signin{display:none}.tool{padding:14px}.cta{padding:32px 24px}.comm{margin-top:32px;gap:18px}.comm-group{gap:32px;padding-right:32px}}
-`;
-
-// node: [name, type]   log: one line per node, in run order
-const flows = [
-  {
-    tab: "Nil filing",
-    nodes: [["Schedule", "1st of month"], ["Verify PIN", "KRA check"], ["Obligations", "KRA check"], ["File nil return", "KRA iTax"], ["Receipt", "WhatsApp"], ["Record", "Audit log"]],
-    log: ["Schedule triggered", "PIN verified, status active", "No open obligations", "Nil return filed on iTax", "Receipt sent on WhatsApp", "Run saved to audit log"],
-  },
-  {
-    tab: "Turnover tax",
-    nodes: [["Sales", "Sales system"], ["Validate", "Sales records"], ["Calculate", "1.5% of sales"], ["File return", "KRA iTax"], ["PRN", "Payment number"], ["Notify", "Taxpayer"]],
-    log: ["December sales: KES 400,000", "Sales records validated", "Tax calculated: KES 6,000", "Return filed with KRA", "PRN generated, due 20 Jan 2027", "Taxpayer notified"],
-  },
-  {
-    tab: "Tax preparation",
-    nodes: [["Collect", "M-Pesa and sales"], ["Invoices", "eTIMS"], ["Categorise", "Income, expenses"], ["Calculate", "Tax due"], ["Review", "You or accountant"], ["Return", "Ready to file"]],
-    log: ["Transactions collected", "eTIMS invoices matched", "Income and expenses sorted", "Tax estimate calculated", "Sent for your review", "Return ready to file"],
-  },
-];
-
-const next = [
-  "Next run: 1st of next month",
-  "Next run: next month's sales",
-  "Next: review and file",
-];
-
-const icons: Record<string, string> = {
-  "Schedule": "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5",
-  "Verify PIN": "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4",
-  "Obligations": "M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1",
-  "File nil return": "M7 3h7l4 4v14H7zM14 3v4h4M10 14l2 2 3-4",
-  "Receipt": "M4 12l16-8-4 16-4-7z",
-  "Record": "M4 4h16v5H4zM5 9v11h14V9M10 13h4",
-  "Sales": "M3 4h2l2 11h11l2-8H6M9 20h.01M17 20h.01",
-  "Validate": "M12 3a9 9 0 100 18 9 9 0 000-18zM8 12l3 3 5-6",
-  "Calculate": "M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01",
-  "File return": "M7 3h7l4 4v14H7zM14 3v4h4M12 18v-7M9 14l3-3 3 3",
-  "PRN": "M9 4L7 20M17 4l-2 16M4 9h16M4 15h16",
-  "Notify": "M6 16V10a6 6 0 0112 0v6l2 2H4zM10 21h4",
-  "Collect": "M12 3v12M7 10l5 5 5-5M4 20h16",
-  "Invoices": "M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5",
-  "Categorise": "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
-  "Review": "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z",
-  "Return": "M7 3h7l4 4v14H7zM14 3v4h4M9 13h6M9 17h6",
-};
-
-const wfCss = `
-.wf{margin-top:48px;padding:18px;border-radius:6px;border:1px solid #d6dee9;background:linear-gradient(180deg,#e2e8f0 0%,#c3d4ee 45%,#6f93cc 78%,#1e3a66 100%)}
-.wf button{font:inherit;font-size:14px;font-weight:500;cursor:pointer;border:0;border-radius:4px;padding:10px 14px;background:transparent;color:#111114}
-.wf button[aria-pressed=true]{background:#fff;color:#111114}
-.wf-body{display:grid;grid-template-columns:2.2fr 1fr;gap:40px;margin-top:14px;align-items:stretch}
-.wf-nodes{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:74px;gap:24px;align-content:center}
-.wf-node{position:relative;background:#fff;border:1px solid #e2e5ea;box-shadow:0 6px 16px -6px rgba(15,30,60,.3);border-radius:6px;display:flex;align-items:center;gap:10px;padding:10px 12px;height:74px;font-size:13px;overflow:visible}
-.wf-node b{display:block;font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wf-node small{display:block;color:#62626a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wf-node svg{flex:none;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.wf-text{flex:1;min-width:0}.wf-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
-.wf-node:not(:nth-child(3n))::after{content:"";position:absolute;left:100%;top:50%;width:25px;border-top:1.5px solid #475569;transition:border-color .25s ease}
-.wf-node:nth-child(-n+3)::before{content:"";position:absolute;top:100%;left:50%;height:25px;border-left:1.5px solid #475569;transition:border-color .25s ease}
-.wf-node.link-on::after{border-top-color:#2563eb}
-.wf-node.link-down::before{border-left-color:#2563eb}
-.wf-node.on{border-color:#2563eb;box-shadow:0 0 0 1px #2563eb}
-.wf-s{flex:none;display:inline-block;font-size:11px;padding:2px 7px;border-radius:4px;background:#efeff1;white-space:nowrap}
-.on .wf-s{background:#dcfce7;color:#15803d}.done .wf-s{background:#dcfce7;color:#166534}
-.wf-log{display:flex;flex-direction:column;background:#0c0c0e;border:1px solid #33333a;color:#eee;border-radius:6px;overflow:hidden;height:212px;font:12.5px/1.65 ui-monospace,Menlo,Consolas,monospace}
-.wf-head{flex:none;display:flex;justify-content:space-between;gap:12px;padding:8px 14px;border-bottom:1px solid #2c2c30;color:#9a9aa2}
-.wf-head b{font-weight:600;color:#4ade80;white-space:nowrap}
-.wf-lines{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;justify-content:flex-start;padding:4px 14px 10px;scrollbar-width:thin;scrollbar-color:#3f3f46 transparent}
-.wf-lines p{flex:none;margin:3px 0 0;padding-left:4ch;text-indent:-4ch}
-.wf-lines p::before{content:"==> "}
-.wf-log .ok{color:#4ade80}
-.wf-log .pending{color:#71717a}
-@media(max-width:900px){.wf{padding:14px}.wf-body{grid-template-columns:1fr;gap:20px}}
-@media(max-width:560px){.wf-nodes{grid-template-columns:1fr 1fr;grid-auto-rows:74px}.wf-node::before,.wf-node::after{display:none}.wf-nodes{gap:10px}}
-`;
-
-function Workflows() {
-  const [[flow, step], set] = useState([0, 0]);
-  const logRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      if (step < 7) set([flow, 7]);
-      return;
-    }
-    const t = setTimeout(
-      () => set(step < 7 ? [flow, step + 1] : [(flow + 1) % flows.length, 0]),
-      1100,
-    );
-    return () => clearTimeout(t);
-  }, [flow, step]);
-
-  useEffect(() => {
-    const el = logRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [flow, step]);
-
-  const { tab, nodes, log } = flows[flow];
-  const activeIdx = Math.min(step, nodes.length - 1);
-
-  return (
-    <div className="wf">
-      <style dangerouslySetInnerHTML={{ __html: wfCss }} />
-      <div className="row between">
-        <div className="row">
-          {flows.map((f, i) => (
-            <button key={f.tab} aria-pressed={i === flow} onClick={() => set([i, 0])}>
-              {f.tab}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="wf-body">
-        <div className="wf-nodes">
-          {nodes.map(([name, type], i) => {
-            const state = i < step ? "done" : i === step ? "on" : "wait";
-            const linkRight = i % 3 !== 2 && (i === activeIdx || i < step);
-            const linkDown = i < 3 && (i === activeIdx || i < step);
-            return (
-              <div
-                key={name}
-                className={`wf-node ${state} ${linkRight ? "link-on" : ""} ${linkDown ? "link-down" : ""}`}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d={icons[name]} />
-                </svg>
-                <div className="wf-text">
-                  <div className="wf-top">
-                    <b>{name}</b>
-                    <span className="wf-s">
-                      {state === "done" ? "✓ Done" : state === "on" ? "Running" : "Waiting"}
-                    </span>
-                  </div>
-                  <small>{type}</small>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        <div className="wf-log">
-          <div className="wf-head">
-            <span>{tab} · example run</span>
-            <b>{step >= nodes.length ? "✓ Succeeded" : "Running"}</b>
-          </div>
-          <div className="wf-lines" ref={logRef}>
-            {log.slice(0, step + 1).map((line) => (
-              <p key={line}>{line}</p>
-            ))}
-            {step < nodes.length && (
-              <p className="pending">Waiting for {nodes[step][0].toLowerCase()}...</p>
-            )}
-            {step >= nodes.length && <p className="ok">{next[flow]}</p>}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+function isReprintWindowOpen(): boolean {
+  const now = new Date()
+  const minutesNow = now.getHours() * 60 + now.getMinutes()
+  const startMinutes = REPRINT_WINDOW.startHour * 60 + REPRINT_WINDOW.startMin
+  const endMinutes = REPRINT_WINDOW.endHour * 60 + REPRINT_WINDOW.endMin
+  return minutesNow >= startMinutes && minutesNow <= endMinutes
 }
 
-// Demo data only. Replace with real POS, upload, filing and messaging results.
-const sales = [
-  ["Jane Mwangi", "2 pizzas", "10:02", 500, "Shop till"],
-  ["Baraka Stores", "6 pizzas", "10:05", 1500, "eTIMS"],
-  ["Peter Otieno", "1 pizza, 1 soda", "10:09", 350, "M-Pesa till"],
-  ["Amani School", "20 pizzas", "10:14", 5000, "Online store"],
-] as const;
-const earlierSales = 392650;
-const stages = ["Sales records", "Total sales", "Tax preparation", "Smart review", "Return filing", "PRN generation", "Notifications"];
-const kes = (n: number) => `KES ${n.toLocaleString("en-US")}`;
-// Replace with the real KRA submission. Resolve false if it is not confirmed.
-const submitReturn = async () => true;
+// Normalise a Kenyan phone number to 2547XXXXXXXX / 2541XXXXXXXX format
+function normalizeKenyanPhone(input: string): string {
+  const digits = input.replace(/\D/g, '')
+  if (digits.startsWith('254')) return digits
+  if (digits.startsWith('0')) return '254' + digits.slice(1)
+  if (digits.length === 9) return '254' + digits
+  return digits
+}
 
-const totCss = `
-.tot{margin-top:28px;border:1px solid #e2e8f0;border-radius:0;overflow:hidden;background:#fff;box-shadow:0 30px 60px -30px rgba(15,40,80,.3)}
-.tot-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 20px;background:#0f1b2d;color:#fff;font-size:14px}
-.tot-src{display:flex;gap:4px;padding:4px;border-radius:8px;background:#1e2d47}
-.tot-src span{padding:5px 12px;border-radius:6px;color:#a9bad3;transition:all .3s}
-.tot-src .on{background:#fff;color:#0f1b2d;font-weight:600}
-.tot-steps{display:grid;grid-template-columns:repeat(7,1fr);padding:20px 12px 4px}
-.tot-step{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:#64748b}
-.tot-step i{position:relative;z-index:1;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:2px solid #e2e8f0;background:#fff;font-style:normal;font-weight:600;transition:all .35s}
-.tot-step:not(:first-child)::before{content:"";position:absolute;top:13px;right:50%;width:100%;height:2px;background:#e2e8f0;transition:background .35s}
-.tot-step.done::before,.tot-step.now::before{background:#2563eb}
-.tot-step.done i{background:#2563eb;border-color:#2563eb;color:#fff}
-.tot-step.now{color:#0f1b2d;font-weight:600}.tot-step.now i{border-color:#2563eb;color:#2563eb;box-shadow:0 0 0 5px #dbeafe}
-.tot-body{display:grid;grid-template-columns:1fr 64px 1.15fr;align-items:center;padding:20px}
-.tot-box{align-self:stretch;height:480px;min-width:0;overflow:hidden;border:1px solid #e8ecf2;border-radius:0;padding:18px;background:#fafbfd}
-.tot-box h4{margin:0 0 14px;font-size:15px;font-weight:600}.tot-box h4 small{display:block;font-size:13px;font-weight:500;color:#2563eb}
-.tot-sale{display:flex;align-items:center;gap:12px;padding:10px;margin-bottom:8px;border:1px solid #e8ecf2;border-radius:8px;background:#fff;font-size:14px;animation:tot-in .45s both}
-.tot-av{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#dbeafe;color:#1e40af;font-size:12px;font-weight:700}
-.tot-sale div{flex:1;min-width:0}.tot-sale small{display:block;color:#64748b}.tot-sale b{white-space:nowrap}
-.tot-ok{color:#15803d}.tot-line small{display:block;color:#64748b;font-size:12px}
-.tot-big{margin:0 0 14px;font-size:40px;font-weight:600;letter-spacing:-.03em;line-height:1.1}
-.tot-line{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid #e8ecf2;font-size:14px;animation:tot-in .45s both}
-.tot-view{animation:tot-in .4s both}
-.tot-total{display:flex;justify-content:space-between;margin-top:12px;padding:14px;border-radius:8px;background:#0f1b2d;color:#fff;font-size:14px}
-.tot-wire{position:relative;height:2px;background:#e2e8f0}
-.tot-wire span{position:absolute;top:-4px;width:10px;height:10px;border-radius:50%;background:#2563eb;box-shadow:0 0 0 5px #dbeafe;animation:tot-move 1s ease-in-out both}
-.tot-spin{width:46px;height:46px;margin:30px auto 16px;border-radius:50%;border:4px solid #dbeafe;border-top-color:#2563eb;animation:tot-turn .8s linear infinite}
-.tot-prn{margin-bottom:10px;padding:16px;border:2px dashed #93c5fd;border-radius:10px;background:#fff;text-align:center;font-size:20px;font-weight:700}
-.tot-msg{margin-bottom:10px;padding:14px;border-radius:10px;font-size:14px;animation:tot-in .5s both}
-.tot-error{padding:14px;border-radius:8px;background:#fef2f2;color:#991b1b;font-size:14px}
-@keyframes tot-in{from{opacity:0;transform:translateY(10px)}}
-@keyframes tot-move{from{left:0}to{left:calc(100% - 10px)}}
-@keyframes tot-turn{to{transform:rotate(360deg)}}
-.nil-side{display:grid;grid-template-columns:minmax(0,1fr) 660px;gap:40px;align-items:start}
-.nil-side .sec-sub{margin-top:-16px;margin-bottom:16px}
-.nil-points{margin:20px 0 24px;padding-left:18px;font-size:15px;color:#62626a}.nil-points li{margin-bottom:10px}.nil-points b{color:#111114}
-.nil-side .tot-bar{padding:10px 14px;font-size:13px}
-.nil-side .tot-steps{padding:14px 6px 0}
-.nil-side .tot-step i{width:24px;height:24px;font-size:12px}.nil-side .tot-step:not(:first-child)::before{top:11px}
-.nil-side .tot{margin-top:0;min-width:0}
-.nil-side .tot-src{flex-wrap:wrap}
-.nil-side .tot-src span{font-size:13px;padding:5px 9px}
-.nil-side .tot-body{grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr);padding:14px}
-.nil-side .tot-box{height:350px;padding:10px}
-.nil-side .tot-box h4{margin-bottom:8px;font-size:14px}
-.nil-side .tot-line{padding:8px 0;font-size:13px;gap:8px}
-.nil-side .tot-step{font-size:11px;text-align:center}
-.nil-side .tot-sale{gap:8px;padding:5px 8px;margin-bottom:5px;font-size:13px;line-height:1.35}
-.nil-side .tot-av{width:26px;height:26px;font-size:11px}
-@media(max-width:1100px){.nil-side{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:700px){.nil-side .tot-body{grid-template-columns:minmax(0,1fr)}.nil-side .tot-step{font-size:0}.tot-body{grid-template-columns:1fr;gap:12px;padding:12px}.tot-wire{display:none}.tot-step{font-size:0}.tot-step i{font-size:12px}}
-@media(prefers-reduced-motion:reduce){.tot *{animation:none!important;transition:none!important}}
-`;
+interface PinResult {
+  kraPin: string
+  taxpayerName: string
+  taxpayerType: string
+  taxpayerId: string
+}
 
-function TurnoverDemo() {
-  // phase follows the stages list. count is the number of sales recorded.
-  const [{ upload, phase, count }, setRun] = useState({ upload: false, phase: 0, count: 0 });
-  const [failed, setFailed] = useState(false);
-  const [visible, setVisible] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+interface VerifyResult {
+  kraPin: string
+  taxpayerName: string
+  taxpayerType: string
+  status: string
+}
+
+interface Obligation {
+  id: string
+  name: string
+  type: string
+}
+
+interface ExemptionResult {
+  response_message: string
+  response_code: string
+  cert_no?: string
+  cert_expiry_date?: string
+  cert_eff_date?: string
+  cert_issue_date?: string | number
+}
+
+type ReprintFlowState = 'idle' | 'processing' | 'pending' | 'success' | 'error' | 'unconfirmed'
+
+export default function Taxflow() {
+  const [activeCard, setActiveCard] = useState<number | null>(null)
+  const [isLoaded, setIsLoaded] = useState(false)
+  const [isSupplierDrawerOpen, setIsSupplierDrawerOpen] = useState(false)
+
+  // Location
+  const [userLocation, setUserLocation] = useState<{ lat: number, lng: number } | null>(null)
+  const [locationError, setLocationError] = useState('')
+  const [isLocating, setIsLocating] = useState(false)
+
+  // Modals
+  const [showKRAPopup, setShowKRAPopup] = useState(false)
+  const [showCheckStatus, setShowCheckStatus] = useState(false)
+  const [showPayment, setShowPayment] = useState(false)
+  const [showSuccess, setShowSuccess] = useState(false)
+  const [showComingSoon, setShowComingSoon] = useState(false)
+  const [comingSoonTitle, setComingSoonTitle] = useState('')
+  const [showFindPINForm, setShowFindPINForm] = useState(false)
+  const [showNearestCyberForm, setShowNearestCyberForm] = useState(false)
+
+  // Find KRA PIN
+  const [pinId, setPinId] = useState('')
+  const [taxpayerType, setTaxpayerType] = useState('KE')
+  const [isLoadingPin, setIsLoadingPin] = useState(false)
+  const [showPinResult, setShowPinResult] = useState(false)
+  const [pinResult, setPinResult] = useState<PinResult | null>(null)
+  const [pinError, setPinError] = useState('')
+  const [copied, setCopied] = useState(false)
+  const [agreedToTerms, setAgreedToTerms] = useState(false)
+
+  // Verify KRA PIN
+  const [showVerifyForm, setShowVerifyForm] = useState(false)
+  const [verifyPin, setVerifyPin] = useState('')
+  const [isVerifying, setIsVerifying] = useState(false)
+  const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null)
+  const [verifyError, setVerifyError] = useState('')
+
+  // Check Obligations
+  const [showObligationsForm, setShowObligationsForm] = useState(false)
+  const [obligationsPin, setObligationsPin] = useState('')
+  const [isFetchingObligations, setIsFetchingObligations] = useState(false)
+  const [obligationsResult, setObligationsResult] = useState<Obligation[] | null>(null)
+  const [obligationsError, setObligationsError] = useState('')
+
+  // Verify Certificate & Licenses
+  const [showVerifyCertForm, setShowVerifyCertForm] = useState(false)
+  const [certType, setCertType] = useState('tcc')
+  const [certNumber, setCertNumber] = useState('')
+  const [certPin, setCertPin] = useState('')
+  const [isVerifyingCert, setIsVerifyingCert] = useState(false)
+  const [certResult, setCertResult] = useState<any>(null)
+  const [certError, setCertError] = useState('')
+
+  // Tax Exemption Status
+  const [showExemptionForm, setShowExemptionForm] = useState(false)
+  const [exemptionPin, setExemptionPin] = useState('')
+  const [isFetchingExemption, setIsFetchingExemption] = useState(false)
+  const [exemptionResult, setExemptionResult] = useState<ExemptionResult | null>(null)
+  const [exemptionError, setExemptionError] = useState('')
+
+  // My Tax Station
+  const [showStationForm, setShowStationForm] = useState(false)
+  const [stationPin, setStationPin] = useState('')
+  const [isFetchingStation, setIsFetchingStation] = useState(false)
+  const [stationResult, setStationResult] = useState<{ kraPin: string; stationName: string } | null>(null)
+  const [stationError, setStationError] = useState('')
+
+
+
+
+  // -- Lookup mode: 'id' = fetch PIN (free), 'pin' = request cert (KES 25) --
+  const [lookupMode, setLookupMode] = useState<'id' | 'pin'>('id')
+
+  // -- Reprint Form (modal flow) --
+  const [showReprintForm, setShowReprintForm] = useState(false)
+  const [reprintFullName, setReprintFullName] = useState('')
+  const [reprintIdOrPin, setReprintIdOrPin] = useState('')
+  const [reprintWhatsApp, setReprintWhatsApp] = useState('')
+  const [reprintPaymentNo, setReprintPaymentNo] = useState('')
+  const [reprintError, setReprintError] = useState('')
+
+  // -- Reprint-only form (KRA PIN mode) -- WhatsApp delivery only
+  const [reprintOnlyWhatsApp, setReprintOnlyWhatsApp] = useState('')
+  const [reprintOnlyEmail, setReprintOnlyEmail] = useState('')
+  const [reprintOnlyPaymentNo, setReprintOnlyPaymentNo] = useState('')
+  const [reprintOnlyError, setReprintOnlyError] = useState('')
+
+  // -- Reprint Flow State Machine --
+  const [reprintFlow, setReprintFlow] = useState<ReprintFlowState>('idle')
+  const [reprintPollCount, setReprintPollCount] = useState(0)
+  const [reprintSuccess, setReprintSuccess] = useState<{
+    amount: number
+    receipt: string | null
+    deliveryDestination: string
+    method: string
+  } | null>(null)
+
+  // --- Pay with Tokens state ---
+  const [tokenPayOpen, setTokenPayOpen] = useState(false)
+  const [tokenInput, setTokenInput] = useState('')
+  const [tokenChecking, setTokenChecking] = useState(false)
+  const [tokenPaying, setTokenPaying] = useState(false)
+  const [tokenPayError, setTokenPayError] = useState('')
+  const [tokenPaySuccess, setTokenPaySuccess] = useState<{ amount: number; balance: number | null; whatsapp: string } | null>(null)
+  const TOKEN_REPRINT_COST = 19
+
+  const reprintPollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  // A charge we have started but M-Pesa has not yet confirmed or rejected
+  const openPaymentRef = useRef<{ requestId: string; destination: string } | null>(null)
+
+  // Tracking
+  const [trackingNumber, setTrackingNumber] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const [orderStatus, setOrderStatus] = useState('')
+  const [showOrderResult, setShowOrderResult] = useState(false)
+  const [isSearching, setIsSearching] = useState(false)
+
+  // Countdown
+  const TOTAL_SECONDS = 75
+  const [countdown, setCountdown] = useState(TOTAL_SECONDS)
+  const [isCounting, setIsCounting] = useState(false)
+  const [isReady, setIsReady] = useState(false)
+  const [countdownStartTime, setCountdownStartTime] = useState<number | null>(null)
+
+  // Forms
+  const [paymentData, setPaymentData] = useState({ phoneNumber: '', amount: REPRINT_FEE })
+
+  // Cleanup on unmount
+  useEffect(
+    () => () => {
+      if (reprintPollRef.current) clearInterval(reprintPollRef.current)
+    },
+    []
+  )
 
   useEffect(() => {
-    // People who prefer less motion see the finished result, without movement.
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setRun({ upload: false, phase: 6, count: sales.length });
-      return;
-    }
-    const observer = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { threshold: 0.2 });
-    if (ref.current) observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!visible || failed) return;
-    let cancelled = false;
-    const wait = phase === 0 ? 1200 : phase === 2 ? 5000 : phase === 6 ? 4500 : 2600;
-    const t = setTimeout(async () => {
-      if (phase === 4 && !(await submitReturn())) {
-        if (!cancelled) setFailed(true);
-        return;
+    const urlParams = new URLSearchParams(window.location.search)
+    const urlTracking = urlParams.get('ref')
+    if (urlTracking) {
+      setTrackingNumber(urlTracking)
+      setSearchInput(urlTracking)
+      setTimeout(() => handleTrackRequest(urlTracking), 500)
+    } else {
+      const savedTracking = localStorage.getItem('taxflow_last_reference')
+      if (savedTracking) {
+        setTrackingNumber(savedTracking)
+        setSearchInput(savedTracking)
       }
-      if (cancelled) return;
-      if (phase === 0 && count < sales.length) setRun({ upload, phase, count: count + 1 });
-      else if (phase < 6) setRun({ upload, phase: phase + 1, count });
-      else setRun({ upload: !upload, phase: 0, count: 0 }); // Sales system, then upload, then repeat
-    }, wait);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [upload, phase, count, visible, failed]);
-
-  const recorded = sales.slice(0, count);
-  const total = earlierSales + recorded.reduce((sum, s) => sum + s[3], 0);
-  const tax = Math.round(total * 0.015);
-  const line = (label: string, value: string, ok = false) => (
-    <div className="tot-line" key={label}>
-      <span>{label}</span>
-      <b className={ok ? "tot-ok" : ""}>{value}</b>
-    </div>
-  );
-  const titles = [
-    "Sales records",
-    "Total sales",
-    "Tax preparation",
-    "Smart review",
-    failed ? "Return filing: not confirmed" : "Return filing",
-    "PRN generation",
-    "Notifications",
-  ];
-
-  return (
-    <div className="tot" ref={ref}>
-      <style dangerouslySetInnerHTML={{ __html: totCss }} />
-      <div className="tot-bar">
-        <b>Taxflow Live · Sales to tax filing</b>
-        <div className="tot-src">
-          <span className={upload ? "" : "on"}>Sales system / e-invoicing</span>
-          <span className={upload ? "on" : ""}>Uploaded sales</span>
-        </div>
-      </div>
-
-      <div className="tot-steps">
-        {stages.map((name, i) => (
-          <div key={name} className={`tot-step ${i < phase || phase === 6 ? "done" : i === phase ? "now" : ""}`}>
-            <i>{i < phase || phase === 6 ? "✓" : i + 1}</i>
-            {name}
-          </div>
-        ))}
-      </div>
-
-      <div className="tot-body">
-        <div className="tot-box">
-          <h4>{upload ? "december-sales.xlsx (last 4 rows)" : "Your sales systems"}</h4>
-          {(upload ? sales : recorded).map((s, i) => (
-            <div className="tot-sale" key={`${upload}-${s[0]}`}>
-              <span className="tot-av">{s[0].split(" ").map((w) => w[0]).join("")}</span>
-              <div>
-                {s[0]}
-                <small>{s[1]} · 31 Dec, {s[2]} · {upload ? "Excel file" : s[4]}</small>
-              </div>
-              <b className={i < count ? "tot-ok" : ""}>{i < count ? "✓ " : ""}{kes(s[3])}</b>
-            </div>
-          ))}
-        </div>
-
-        <div className="tot-wire">
-          {phase === 0 && count < sales.length && visible && <span key={`${upload}-${count}`} />}
-        </div>
-
-        <div className="tot-box">
-          <h4>Taxflow Tax Engine<small>{titles[phase]}</small></h4>
-          <div className="tot-view" key={phase}>
-            {phase === 0 && (
-              <>
-                {recorded.map((s) => (
-                  <div className="tot-line" key={s[0]}>
-                    <span>
-                      {s[0]}
-                      <small>{s[1]} · 31 Dec 2026, {s[2]}</small>
-                      <small>Source: {upload ? "Uploaded Excel file" : s[4]}</small>
-                    </span>
-                    <b>{kes(s[3])}</b>
-                  </div>
-                ))}
-                <div className="tot-total">
-                  <span>Running total</span>
-                  <b>{kes(total)}</b>
-                </div>
-              </>
-            )}
-            {phase === 1 && (
-              <>
-                <p className="tot-big">{kes(total)}</p>
-                {line(upload ? "Earlier rows in file" : "Recorded earlier", kes(earlierSales))}
-                {line("Latest sales recorded", `${count} of ${sales.length}`)}
-                {line("Records checked", "✓ No errors", true)}
-              </>
-            )}
-            {phase === 2 && (
-              <>
-                <div className="tot-total" style={{ marginTop: 0, marginBottom: 10 }}>
-                  <span>Tax to be paid (1.5% of {kes(total)})</span>
-                  <b>{kes(tax)}</b>
-                </div>
-                {[
-                  ["KRA PIN", "A00000000Z ✓ Verified"],
-                  ["Taxpayer name", "John Kamau (example)"],
-                  ["Tax obligation", "Turnover tax ✓ Active"],
-                  ["Filing period", "1–31 Dec 2026"],
-                  ["Due date", "20 Jan 2027"],
-                  ["Taxpayer details", "✓ Confirmed"],
-                ].map(([label, value], i) => (
-                  <div className="tot-line" key={label} style={{ animationDelay: `${0.3 + i * 0.5}s` }}>
-                    <span>{label}</span>
-                    <b className={value.includes("✓") ? "tot-ok" : ""}>{value}</b>
-                  </div>
-                ))}
-              </>
-            )}
-            {phase === 3 && (
-              <>
-                {line("Total sales", kes(total))}
-                {line("Turnover tax rate", "1.5%")}
-                <div className="tot-total">
-                  <span>Tax to be paid</span>
-                  <b>{kes(tax)}</b>
-                </div>
-                {phase === 3 && (
-                  <>
-                    {line("Totals match records", "✓ Passed", true)}
-                    {line("Duplicate sales", "✓ None", true)}
-                    {line("Approved by your auto-file rule", "✓", true)}
-                  </>
-                )}
-              </>
-            )}
-            {phase === 4 && (failed ? (
-              <div className="tot-error" role="alert">
-                KRA did not confirm the submission. No PRN was generated. Check the return status before submitting again.
-              </div>
-            ) : (
-              <>
-                <div className="tot-spin" />
-                <p style={{ textAlign: "center" }}>Sending your return to iTax...</p>
-              </>
-            ))}
-            {phase === 5 && (
-              <>
-                <div className="tot-prn">Example PRN</div>
-                {line("Return", "✓ Submitted", true)}
-                {line("Amount to pay", kes(tax))}
-                {line("Pay by", "20 Jan 2027")}
-              </>
-            )}
-            {phase === 6 && [["WhatsApp", "#e7f8ee"], ["Email", "#eef2ff"]].map(([channel, color], i) => (
-              <div className="tot-msg" key={channel} style={{ background: color, animationDelay: `${i * 0.5}s` }}>
-                <b>{channel} <span className="tot-ok">✓ Sent</span></b>
-                <div>Your December turnover tax return is filed. Pay {kes(tax)} by 20 Jan 2027 using your PRN.</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// Demo data only. Replace with real KRA checks and filing results.
-const nilAccounts = [
-  ["Family account", ["Mary Wanjiru", "Peter Kamau", "Grace Njeri", "Brian Mwangi", "Faith Akinyi"]],
-  ["Accountant's clients", ["David Otieno", "Amina Hassan", "John Kiptoo", "Lucy Chebet", "Samuel Mutua"]],
-  ["Cyber café customers", ["Kevin Omondi", "Mercy Atieno", "Ali Yusuf", "Joy Wambui", "Dennis Kibet"]],
-] as const;
-const nilStages = ["Link PINs", "Verify taxpayer", "Check obligation", "Check income", "File nil returns", "Receipts"];
-// Which linked PIN fails which check
-const noObligation = 4;
-const hasIncome = 3;
-
-function NilReturnDemo() {
-  const [{ account, phase, linked }, setRun] = useState({ account: 0, phase: 0, linked: 0 });
-  const [visible, setVisible] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setRun({ account: 0, phase: 5, linked: 5 });
-      return;
     }
-    const observer = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { threshold: 0.2 });
-    if (ref.current) observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
+    const savedCountdown = localStorage.getItem('taxflow_countdown_state')
+    if (savedCountdown) {
+      try {
+        const state = JSON.parse(savedCountdown)
+        const elapsed = Math.floor((Date.now() - state.startTime) / 1000)
+        const remaining = Math.max(0, state.totalSeconds - elapsed)
+        if (remaining > 0) {
+          setCountdown(remaining)
+          setIsCounting(true)
+          setCountdownStartTime(state.startTime)
+          if (state.trackingNumber) {
+            setTrackingNumber(state.trackingNumber)
+            setSearchInput(state.trackingNumber)
+            setOrderStatus(`Processing... ${formatTime(remaining)} remaining`)
+          }
+        } else if (remaining === 0 && state.trackingNumber) {
+          setIsCounting(false)
+          setIsReady(true)
+          setOrderStatus('Ready for Download')
+          localStorage.removeItem('taxflow_countdown_state')
+          localStorage.setItem('taxflow_completed_state', JSON.stringify({
+            trackingNumber: state.trackingNumber, completed: true, timestamp: Date.now()
+          }))
+        }
+      } catch (e) { console.error('Error restoring countdown state:', e) }
+    }
+    const savedCompleted = localStorage.getItem('taxflow_completed_state')
+    if (savedCompleted) {
+      try {
+        const completedState = JSON.parse(savedCompleted)
+        if (completedState.completed && completedState.trackingNumber) {
+          setIsReady(true)
+          setIsCounting(false)
+          setTrackingNumber(completedState.trackingNumber)
+          setSearchInput(completedState.trackingNumber)
+          setOrderStatus('Ready for Download')
+        }
+      } catch (e) { console.error('Error restoring completed state:', e) }
+    }
+    setIsLoaded(true)
+  }, [])
 
   useEffect(() => {
-    if (!visible) return;
-    const t = setTimeout(() => {
-      if (phase === 0 && linked < 5) setRun({ account, phase, linked: linked + 1 });
-      else if (phase < 5) setRun({ account, phase: phase + 1, linked });
-      else setRun({ account: (account + 1) % nilAccounts.length, phase: 0, linked: 0 });
-    }, phase === 0 ? 900 : phase === 5 ? 5500 : 2800);
-    return () => clearTimeout(t);
-  }, [account, phase, linked, visible]);
+    if (trackingNumber) localStorage.setItem('taxflow_last_reference', trackingNumber)
+  }, [trackingNumber])
 
-  const people = nilAccounts[account][1];
-  const status = (i: number) => {
-    if (i === noObligation && phase >= 2) return ["No obligation", "#b45309"];
-    if (i === hasIncome && phase >= 3) return ["Has income", "#b45309"];
-    const label = ["Linked", "✓ Verified", "✓ Active", "✓ No income", "✓ Filed", "✓ Receipt sent"][phase];
-    return [label, phase === 0 ? "#62626a" : "#15803d"];
-  };
-  const details = [
-    [["PINs linked", `${linked} of 5`], ["Owner permission", "✓ Recorded for each PIN"]],
-    [["KRA PINs", "✓ 5 verified"], ["Names", "✓ Match KRA records"], ["PIN status", "✓ Active"]],
-    [["Income tax obligation", "Checked on all 5"], ["Ready to continue", "4 PINs"], ["Skipped", `${people[noObligation]}: no obligation`]],
-    [["Year of income", "1 Jan – 31 Dec 2026"], ["No taxable income", "3 PINs"], ["Held back", `${people[hasIncome]}: income found`]],
-    [["Nil returns submitted", "✓ 3"], ["Not filed", "2, for review"], ["Deadline", "30 Apr 2027"]],
-    [["Receipts", "✓ Sent by WhatsApp and email"], ["Needs action", "2 account alerts"], ["Next year", "Checks run again in Jan 2028"]],
-  ][phase];
-
-  return (
-    <div className="tot" ref={ref}>
-      <div className="tot-bar">
-        <b>Taxflow Live · Yearly nil returns</b>
-        <div className="tot-src">
-          {nilAccounts.map(([name], i) => (
-            <span key={name} className={i === account ? "on" : ""}>{name}</span>
-          ))}
-        </div>
-      </div>
-
-      <div className="tot-steps" style={{ gridTemplateColumns: "repeat(6,1fr)" }}>
-        {nilStages.map((name, i) => (
-          <div key={name} className={`tot-step ${i < phase || phase === 5 ? "done" : i === phase ? "now" : ""}`}>
-            <i>{i < phase || phase === 5 ? "✓" : i + 1}</i>
-            {name}
-          </div>
-        ))}
-      </div>
-
-      <div className="tot-body">
-        <div className="tot-box">
-          <h4>Linked KRA PINs</h4>
-          {people.slice(0, linked).map((name, i) => {
-            const [label, color] = status(i);
-            return (
-              <div className="tot-sale" key={name}>
-                <span className="tot-av">{name.split(" ").map((w) => w[0]).join("")}</span>
-                <div>
-                  {name}
-                  <small>A00••••{i + 1}Z</small>
-                </div>
-                <b style={{ color, fontSize: 13 }}>{label}</b>
-              </div>
-            );
-          })}
-        </div>
-        <div className="tot-wire">
-          {visible && <span key={`${account}-${phase}-${linked}`} />}
-        </div>
-        <div className="tot-box">
-          <h4>Taxflow Tax Engine<small>{nilStages[phase]}</small></h4>
-          <div className="tot-view" key={`${account}-${phase}`}>
-            {details.map(([label, value], i) => (
-              <div className="tot-line" key={label} style={{ animationDelay: `${i * 0.4}s` }}>
-                <span>{label}</span>
-                <b style={{ whiteSpace: "normal" }}>{value}</b>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export default function Page() {
-  // Fade each block up once as it scrolls into view.
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const items = document.querySelectorAll<HTMLElement>(
-      ".hero > div > *, .wf, .comm, .sec > h2, .sec > p, .sec > div > h2, .sec > div > p, .sec > div > ul, .sec > div > a.btn, .group, .three > div, .tot, .cta",
-    );
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries
-          .filter((e) => e.isIntersecting)
-          .forEach((e, i) => {
-            const el = e.target as HTMLElement;
-            observer.unobserve(el);
-            el.style.opacity = "";
-            el.animate(
-              [{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }],
-              { duration: 600, delay: i * 90, easing: "cubic-bezier(.2,.7,.2,1)", fill: "backwards" },
-            );
-          });
+    if (isCounting && trackingNumber && countdownStartTime) {
+      localStorage.setItem('taxflow_countdown_state', JSON.stringify({
+        startTime: countdownStartTime,
+        totalSeconds: TOTAL_SECONDS,
+        trackingNumber,
+        isReady,
+      }))
+    }
+  }, [isCounting, countdown, trackingNumber, countdownStartTime, isReady])
+
+  useEffect(() => {
+    let interval: NodeJS.Timeout | null = null
+    if (isCounting && countdown > 0) {
+      interval = setInterval(() => {
+        setCountdown((prev) => {
+          const newValue = prev - 1
+          if (newValue <= 0) {
+            setIsCounting(false)
+            setIsReady(true)
+            setOrderStatus('Ready for Download')
+            localStorage.removeItem('taxflow_countdown_state')
+            localStorage.setItem('taxflow_completed_state', JSON.stringify({
+              trackingNumber, completed: true, timestamp: Date.now()
+            }))
+            return 0
+          }
+          setOrderStatus(`Processing... ${formatTime(newValue)} remaining`)
+          return newValue
+        })
+      }, 1000)
+    }
+    return () => { if (interval) clearInterval(interval) }
+  }, [isCounting, countdown, trackingNumber])
+
+  const handleFindNearestCyber = () => {
+    setShowNearestCyberForm(true)
+    setIsLocating(true)
+    setLocationError('')
+    if (!navigator.geolocation) {
+      setLocationError('Geolocation is not supported by your browser')
+      setIsLocating(false)
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setUserLocation({ lat: position.coords.latitude, lng: position.coords.longitude })
+        setIsLocating(false)
       },
-      { rootMargin: "0px 0px -8% 0px" },
-    );
-    items.forEach((el) => {
-      el.style.opacity = "0";
-      observer.observe(el);
-    });
-    return () => {
-      observer.disconnect();
-      items.forEach((el) => (el.style.opacity = ""));
-    };
-  }, []);
+      () => {
+        setLocationError('Unable to retrieve your location. Please enable location access.')
+        setIsLocating(false)
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    )
+  }
+
+  const handlePinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!pinId.trim()) return
+
+    if (!agreedToTerms) {
+      setPinError('You must agree to the Terms and Conditions to proceed.')
+      return
+    }
+
+    setIsLoadingPin(true)
+    setShowPinResult(false)
+    setPinError('')
+    setPinResult(null)
+
+    try {
+      const res = await fetch(`/api/kra/pin/fetch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          taxpayerType,
+          taxpayerId: pinId.trim(),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.success) {
+        setPinError(getKraErrorMessage(data, res.status))
+        return
+      }
+      const result: PinResult = {
+        kraPin: data.data.kraPin,
+        taxpayerName: data.data.taxpayerName,
+        taxpayerType: data.data.taxpayerType,
+        taxpayerId: data.data.taxpayerId,
+      }
+      setPinResult(result)
+      setShowPinResult(true)
+    } catch (err) {
+      console.error('[KRA PIN] fetch error', err)
+      setPinError('Network error. Please check your connection and try again.')
+    } finally {
+      setIsLoadingPin(false)
+    }
+  }
+
+  const handleVerifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const cleanPin = verifyPin.trim().toUpperCase()
+    if (!cleanPin || cleanPin.length < 10) {
+      setVerifyError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
+      return
+    }
+
+    setIsVerifying(true)
+    setVerifyError('')
+    setVerifyResult(null)
+
+    try {
+      const res = await fetch(`/api/kra/pin/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kraPin: cleanPin,
+        }),
+      })
+
+      const data = await res.json().catch(() => ({}))
+
+      if (!res.ok || !data.success) {
+        setVerifyError(getKraErrorMessage(data, res.status))
+        return
+      }
+
+      setVerifyResult({
+        kraPin: data.data.kraPin,
+        taxpayerName: data.data.taxpayerName,
+        taxpayerType: data.data.taxpayerType,
+        status: data.data.status,
+      })
+    } catch (err) {
+      console.error('[KRA VERIFY] error', err)
+      setVerifyError('Network error. Please check your connection and try again.')
+    } finally {
+      setIsVerifying(false)
+    }
+  }
+
+  const resetVerifyForm = () => {
+    setVerifyPin('')
+    setVerifyResult(null)
+    setVerifyError('')
+    setIsVerifying(false)
+  }
+
+  const handleObligationsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const cleanPin = obligationsPin.trim().toUpperCase()
+    if (!cleanPin || cleanPin.length < 10) {
+      setObligationsError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
+      return
+    }
+
+    setIsFetchingObligations(true)
+    setObligationsError('')
+    setObligationsResult(null)
+
+    try {
+      const res = await fetch(`/api/kra/pin/obligations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kraPin: cleanPin,
+        }),
+      })
+
+      const data = await res.json().catch(() => ({}))
+
+      if (!res.ok || !data.success) {
+        setObligationsError(getKraErrorMessage(data, res.status))
+        return
+      }
+
+      setObligationsResult(data.data.obligations)
+    } catch (err) {
+      console.error('[KRA OBLIGATIONS] error', err)
+      setObligationsError('Network error. Please check your connection and try again.')
+    } finally {
+      setIsFetchingObligations(false)
+    }
+  }
+
+  const resetObligationsForm = () => {
+    setObligationsPin('')
+    setObligationsResult(null)
+    setObligationsError('')
+    setIsFetchingObligations(false)
+  }
+
+  // -- Handlers for Verify Certificate --
+  const handleVerifyCertSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const cleanCertNo = certNumber.trim()
+    const cleanPin = certPin.trim().toUpperCase()
+
+    if (!cleanCertNo) {
+      setCertError(`Please enter a valid ${certType === 'tcc' ? 'Certificate' : 'Invoice'} Number.`)
+      return
+    }
+    if (!cleanPin || cleanPin.length < 10) {
+      setCertError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
+      return
+    }
+
+    setIsVerifyingCert(true)
+    setCertError('')
+    setCertResult(null)
+
+    try {
+      const res = await fetch(`/api/kra/tcc/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: certType,
+          tccNumber: cleanCertNo,
+          kraPIN: cleanPin,
+        }),
+      })
+
+      const data = await res.json().catch(() => ({}))
+
+      if (!res.ok || !data.success) {
+        setCertError(data?.error?.message || 'Verification failed. Document not found or invalid.')
+        return
+      }
+
+      setCertResult(data.data)
+    } catch (err) {
+      console.error('[KRA CERT VERIFY] error', err)
+      setCertError('Network error. Please check your connection and try again.')
+    } finally {
+      setIsVerifyingCert(false)
+    }
+  }
+
+  const resetVerifyCertForm = () => {
+    setCertNumber('')
+    setCertPin('')
+    setCertResult(null)
+    setCertError('')
+    setIsVerifyingCert(false)
+  }
+
+  // -- Handlers for Tax Exemption --
+  const handleExemptionSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const cleanPin = exemptionPin.trim().toUpperCase()
+
+    if (!cleanPin || cleanPin.length < 10) {
+      setExemptionError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
+      return
+    }
+
+    setIsFetchingExemption(true)
+    setExemptionError('')
+    setExemptionResult(null)
+
+    try {
+      const res = await fetch(`/api/kra/itexemption/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pin: cleanPin,
+        }),
+      })
+
+      const data = await res.json().catch(() => ({}))
+
+      if (!res.ok || !data.success) {
+        if (data?.error?.code === '900' || data?.data?.response_code === '900') {
+           setExemptionResult({
+             response_code: '900',
+             response_message: 'No valid exemption certificate found.'
+           })
+           return
+        }
+        setExemptionError(getKraErrorMessage(data, res.status))
+        return
+      }
+
+      setExemptionResult({
+        response_code: data.data.response_code,
+        response_message: data.data.response_message,
+        cert_no: data.data.cert_no,
+        cert_expiry_date: data.data.cert_expiry_date,
+        cert_eff_date: data.data.cert_eff_date,
+        cert_issue_date: data.data.cert_issue_date
+      })
+    } catch (err) {
+      console.error('[KRA EXEMPTION] error', err)
+      setExemptionError('Network error. Please check your connection and try again.')
+    } finally {
+      setIsFetchingExemption(false)
+    }
+  }
+
+  const resetExemptionForm = () => {
+    setExemptionPin('')
+    setExemptionResult(null)
+    setExemptionError('')
+    setIsFetchingExemption(false)
+  }
+
+  // -- Handlers for My Tax Station --
+  const handleStationSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const cleanPin = stationPin.trim().toUpperCase()
+
+    if (!cleanPin || cleanPin.length < 10) {
+      setStationError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
+      return
+    }
+
+    setIsFetchingStation(true)
+    setStationError('')
+    setStationResult(null)
+
+    try {
+      const res = await fetch(`/api/kra/station/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kraPin: cleanPin,
+        }),
+      })
+
+      const data = await res.json().catch(() => ({}))
+
+      if (!res.ok || !data.success) {
+        setStationError(getKraErrorMessage(data, res.status))
+        return
+      }
+
+      setStationResult({
+        kraPin: data.data.kraPin,
+        stationName: data.data.stationName,
+      })
+    } catch (err) {
+      console.error('[KRA STATION] error', err)
+      setStationError('Network error. Please check your connection and try again.')
+    } finally {
+      setIsFetchingStation(false)
+    }
+  }
+
+  const resetStationForm = () => {
+    setStationPin('')
+    setStationResult(null)
+    setStationError('')
+    setIsFetchingStation(false)
+  }
+
+  // -- KRA PIN mode: pay KES 25 and receive the certificate on WhatsApp --
+  const handlePinModeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setReprintOnlyError('')
+
+    // Prevent double submits while a payment is in flight
+    if (reprintFlow === 'processing' || reprintFlow === 'pending') return
+    if (openPaymentRef.current) {
+      setReprintFlow('unconfirmed')
+      return
+    }
+
+    const cleanPin = pinId.trim().toUpperCase()
+    if (!cleanPin || cleanPin.length < 10) {
+      setReprintOnlyError('Please enter a valid KRA PIN (e.g. A0123456789Z).')
+      return
+    }
+
+    if (!reprintOnlyEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reprintOnlyEmail.trim())) {
+      setReprintOnlyError('Please enter a valid email address.')
+      return
+    }
+
+    const cleanWhatsApp = reprintOnlyWhatsApp.replace(/\D/g, '')
+    if (cleanWhatsApp.length < 9) {
+      setReprintOnlyError('Please enter a valid WhatsApp number.')
+      return
+    }
+
+    const cleanPhone = reprintOnlyPaymentNo.replace(/\D/g, '')
+    if (cleanPhone.length < 9) {
+      setReprintOnlyError('Please enter a valid M-Pesa payment number.')
+      return
+    }
+
+    const whatsappNumber = normalizeKenyanPhone(reprintOnlyWhatsApp)
+
+    setReprintFlow('processing')
+
+    try {
+      const payload = {
+        fullName: 'KRA PIN Customer',
+        idOrPin: cleanPin,
+        email: reprintOnlyEmail.trim(),
+        whatsapp: whatsappNumber,
+        deliveryMethod: 'whatsapp',
+        paymentPhone: reprintOnlyPaymentNo.trim(),
+      }
+
+      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/reprint/initiate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+
+      const data = await res.json().catch(() => ({}))
+
+      if (!res.ok || !data?.success || !data?.data?.request_id) {
+        setReprintFlow('error')
+        setReprintOnlyError(data?.error?.message || 'Could not process the reprint request.')
+        return
+      }
+
+      const requestId = data.data.request_id
+      setReprintFlow('pending')
+      startReprintPolling(requestId, whatsappNumber)
+    } catch (err) {
+      console.error('[REPRINT-PIN] init error', err)
+      setReprintFlow('error')
+      setReprintOnlyError('Something went wrong. Please try again.')
+    }
+  }
+
+  const handleCopyPin = () => {
+    if (!pinResult) return
+    navigator.clipboard.writeText(pinResult.kraPin)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  // Jump from the free PIN result to the paid reprint section, autofilling the PIN just found
+  const handleGoToReprint = () => {
+    if (!pinResult) return
+    setPinError('')
+    setReprintOnlyError('')
+    setReprintFlow('idle')
+    setReprintSuccess(null)
+    setReprintPollCount(0)
+    setShowPinResult(false)
+    setPinId(pinResult.kraPin.toUpperCase())
+    setLookupMode('pin')
+  }
+
+  const handleOpenReprintForm = () => {
+    if (pinResult) {
+      const parts = (pinResult.taxpayerName || '').trim().split(/\s+/)
+      const maskedName = parts.map((part, index) => {
+        if (index === 0) return part
+        if (part.length <= 1) return part
+        return part[0] + '*'.repeat(part.length - 1)
+      }).join(' ')
+
+      setReprintFullName(maskedName)
+      setReprintIdOrPin(pinResult.taxpayerId || '')
+    }
+    setReprintWhatsApp('')
+    setReprintPaymentNo('')
+    setReprintError('')
+    setReprintFlow('idle')
+    setReprintSuccess(null)
+    setReprintPollCount(0)
+    setShowReprintForm(true)
+  }
+
+  // deliveryDestination is passed in explicitly to avoid stale state inside the interval
+  const startReprintPolling = (requestId: string, deliveryDestination: string) => {
+    openPaymentRef.current = { requestId, destination: deliveryDestination }
+    setReprintPollCount(0)
+    if (reprintPollRef.current) clearInterval(reprintPollRef.current)
+
+    const POLL_INTERVAL_MS = 2500
+    const POLL_MAX_ATTEMPTS = 40
+
+    reprintPollRef.current = setInterval(async () => {
+      setReprintPollCount((prev) => {
+        if (prev + 1 >= POLL_MAX_ATTEMPTS && reprintPollRef.current) {
+          clearInterval(reprintPollRef.current)
+          reprintPollRef.current = null
+          setReprintFlow('unconfirmed')
+        }
+        return prev + 1
+      })
+
+      try {
+        const res = await fetch(
+          `${XECOFLOW_PAY_BASE}/v1/kratax/reprint/status/${requestId}`
+        )
+        const data = await res.json().catch(() => ({}))
+        const status = data?.data?.status
+
+        if (status === 'paid') {
+          openPaymentRef.current = null
+          if (reprintPollRef.current) {
+            clearInterval(reprintPollRef.current)
+            reprintPollRef.current = null
+          }
+          setReprintSuccess({
+            amount: data.data.amount || REPRINT_FEE,
+            receipt: data.data.mpesa_receipt || null,
+            deliveryDestination,
+            method: 'WhatsApp',
+          })
+          setReprintFlow('success')
+          setShowReprintForm(false)
+        } else if (status === 'failed') {
+          openPaymentRef.current = null
+          if (reprintPollRef.current) {
+            clearInterval(reprintPollRef.current)
+            reprintPollRef.current = null
+          }
+          setReprintFlow('error')
+          const failMsg = data.data.result_desc || 'Payment failed. Please try again.'
+          setReprintError(failMsg)
+          setReprintOnlyError(failMsg)
+        }
+      } catch {
+        // transient network error - keep polling
+      }
+    }, POLL_INTERVAL_MS)
+  }
+
+  // -- Modal reprint flow (from "Reprint KRA Certificate" button) -- WhatsApp delivery
+  const handleReprintSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setReprintError('')
+
+    if (reprintFlow === 'processing' || reprintFlow === 'pending') return
+    if (openPaymentRef.current) {
+      setReprintFlow('unconfirmed')
+      return
+    }
+
+    const cleanWhatsApp = reprintWhatsApp.replace(/\D/g, '')
+    if (cleanWhatsApp.length < 9) {
+      setReprintError('Please enter a valid WhatsApp number.')
+      return
+    }
+
+    const cleanPayment = reprintPaymentNo.replace(/\D/g, '')
+    if (cleanPayment.length < 9) {
+      setReprintError('Please enter a valid M-Pesa payment number.')
+      return
+    }
+
+    const whatsappNumber = normalizeKenyanPhone(reprintWhatsApp)
+
+    setReprintFlow('processing')
+
+    try {
+      const res = await fetch(`${XECOFLOW_PAY_BASE}/v1/kratax/reprint/initiate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: reprintFullName.trim(),
+          idOrPin: reprintIdOrPin.trim(),
+          email: null,
+          whatsapp: whatsappNumber,
+          paymentPhone: reprintPaymentNo.trim(),
+          deliveryMethod: 'whatsapp',
+        }),
+      })
+
+      const data = await res.json().catch(() => ({}))
+
+      if (!res.ok || !data?.success || !data?.data?.request_id) {
+        setReprintFlow('error')
+        setReprintError(data?.error?.message || 'Could not process the reprint request.')
+        return
+      }
+
+      const requestId = data.data.request_id
+      setReprintFlow('pending')
+      setShowReprintForm(false)
+      startReprintPolling(requestId, whatsappNumber)
+    } catch (err) {
+      console.error('[REPRINT] init error', err)
+      setReprintFlow('error')
+      setReprintError('Something went wrong. Please try again.')
+    }
+  }
+
+  const resetReprintForm = () => {
+    if (reprintPollRef.current) {
+      clearInterval(reprintPollRef.current)
+      reprintPollRef.current = null
+    }
+    setShowReprintForm(false)
+    setReprintFullName('')
+    setReprintIdOrPin('')
+    setReprintWhatsApp('')
+    setReprintPaymentNo('')
+    setReprintError('')
+    setReprintFlow('idle')
+    setReprintSuccess(null)
+    setReprintPollCount(0)
+  }
+
+  const handleCheckAgain = () => {
+    const open = openPaymentRef.current
+    if (!open) return
+    setReprintFlow('pending')
+    startReprintPolling(open.requestId, open.destination) // status check only, no new charge
+  }
+
+  // --- Pay with Tokens ---
+  const openTokenPay = () => {
+    setTokenPayError('')
+    setTokenPaySuccess(null)
+    setTokenInput('')
+    if (pinId.trim().length < 10) return setTokenPayError('Enter a valid KRA PIN above.')
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reprintOnlyEmail.trim())) return setTokenPayError('Enter a valid email address above.')
+    if (reprintOnlyWhatsApp.replace(/\D/g, '').length < 9) return setTokenPayError('Enter a valid WhatsApp number above.')
+    setTokenPayOpen(true)
+  }
+
+  // Validates the Token ID, then sends the request
+  const handlePayWithTokens = async () => {
+    if (tokenChecking || tokenPaying) return
+    const t = tokenInput.trim().toUpperCase()
+    if (!t) return setTokenPayError('Enter your Token ID.')
+    setTokenPayError('')
+    setTokenChecking(true)
+    let sending = false
+    try {
+      const check = await fetch(`/api/taxflow/user-token/${encodeURIComponent(t)}`, { cache: 'no-store' })
+      const checked = await check.json().catch(() => ({}))
+      if (!check.ok || !checked.success) {
+        setTokenPayError(checked?.error?.message || 'Invalid Token ID.')
+        return
+      }
+      sending = true
+      setTokenPaying(true)
+      const res = await fetch('/api/taxflow/reprint/with-tokens', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: t,
+          email: reprintOnlyEmail.trim(),
+          kraPin: pinId.trim().toUpperCase(),
+          whatsapp: normalizeKenyanPhone(reprintOnlyWhatsApp),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.success) {
+        setTokenPayError(data?.error?.message || 'Could not process token payment.')
+        return
+      }
+      setTokenPaySuccess({
+        amount: Number(data.charged ?? TOKEN_REPRINT_COST),
+        balance: null,
+        whatsapp: data.whatsapp || reprintOnlyWhatsApp.trim(),
+      })
+    } catch {
+      setTokenPayError(sending ? 'Network error. Contact support before trying again.' : 'Could not validate the Token ID. Try again.')
+    } finally {
+      setTokenChecking(false)
+      setTokenPaying(false)
+    }
+  }
+
+  const handlePaymentRetry = () => {
+    setReprintFlow('idle')
+    setReprintError('')
+    setReprintOnlyError('')
+    setReprintPollCount(0)
+  }
+
+  const resetPinForm = () => {
+    setPinId('')
+    setTaxpayerType('KE')
+    setShowPinResult(false)
+    setIsLoadingPin(false)
+    setPinError('')
+    setPinResult(null)
+    setCopied(false)
+    setAgreedToTerms(false)
+    setReprintOnlyWhatsApp('')
+    setReprintOnlyEmail('')
+    setReprintOnlyPaymentNo('')
+    setReprintOnlyError('')
+    setReprintFlow('idle')
+    setLookupMode('id')
+    resetReprintForm()
+  }
+
+  const maskName = (name: string) => {
+    if (!name) return ''
+    const parts = name.trim().split(/\s+/)
+    return parts.map((part, index) => {
+      if (index === 0) return part
+      if (part.length <= 1) return part
+      return part[0] + '*'.repeat(part.length - 1)
+    }).join(' ')
+  }
+
+  const serviceCards = [
+    { title: 'Find My KRA PIN', desc: 'Retrieve your KRA PIN instantly', tag: 'Free', color: 'bg-sky-50 border-sky-200', hover: 'hover:border-sky-400 hover:shadow-sky-100', onClick: () => setShowFindPINForm(true), isActive: true },
+    { title: 'Verify KRA PIN', desc: 'Confirm a KRA PIN is valid', tag: 'NEW', color: 'bg-violet-50 border-violet-200', hover: 'hover:border-violet-400 hover:shadow-violet-100', onClick: () => setShowVerifyForm(true), isActive: true },
+    { title: 'Check My Obligations', desc: 'View all your active tax obligations', tag: 'NEW', color: 'bg-emerald-50 border-emerald-200', hover: 'hover:border-emerald-400 hover:shadow-emerald-100', onClick: () => setShowObligationsForm(true), isActive: true },
+    { title: 'Verify KRA Certificates and Licenses', desc: 'Verify Fake TCC and eTIMS Invoice', tag: 'NEW', color: 'bg-rose-50 border-rose-200', hover: 'hover:border-rose-400 hover:shadow-rose-100', onClick: () => setShowVerifyCertForm(true), isActive: true },
+    { title: 'Tax Exemption Status', desc: 'Check if you are exempted from Income Tax', tag: 'NEW', color: 'bg-amber-50 border-amber-200', hover: 'hover:border-amber-400 hover:shadow-amber-100', onClick: () => setShowExemptionForm(true), isActive: true },
+    { title: 'My Tax Station Office', desc: 'Find your assigned KRA tax station', tag: 'NEW', color: 'bg-teal-50 border-teal-200', hover: 'hover:border-teal-400 hover:shadow-teal-100', onClick: () => setShowStationForm(true), isActive: true },
+    { title: 'Request Kra Pin Certificate', desc: 'Request and download your certificate', tag: 'NEW', color: 'bg-indigo-50 border-indigo-200', hover: 'hover:border-indigo-400 hover:shadow-indigo-100', onClick: () => { setLookupMode('pin'); setShowFindPINForm(true) }, isActive: true },
+    { title: 'Check My Tax Compliance', desc: 'View your overall tax compliance', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Check My Tax Compliance'); setShowComingSoon(true) }, isActive: false },
+    { title: 'Nil Tax Automation', desc: 'Automate your nil tax returns seamlessly', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Nil Tax Automation'); setShowComingSoon(true) }, isActive: false },
+    { title: 'Landlord Tax Management', desc: 'Manage and file your rental income tax', color: 'bg-slate-100', onClick: () => { setComingSoonTitle('Landlord Tax Management'); setShowComingSoon(true) }, isActive: false },
+  ]
+
+  const handlePaymentSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    setShowPayment(false)
+    setShowFindPINForm(false)
+    const year = new Date().getFullYear()
+    const randomNum = Math.floor(Math.random() * 1000).toString().padStart(3, '0')
+    const trackNo = `TF-${year}-${randomNum}` // Or TAXFLOW-${year}-${randomNum}
+    setTrackingNumber(trackNo)
+    setSearchInput(trackNo)
+    localStorage.setItem('taxflow_last_reference', trackNo)
+    const url = new URL(window.location.href)
+    url.searchParams.set('ref', trackNo)
+    window.history.pushState({}, '', url.toString())
+    const startTime = Date.now()
+    setCountdownStartTime(startTime)
+    setCountdown(TOTAL_SECONDS)
+    setIsReady(false)
+    setOrderStatus(`Processing... ${formatTime(TOTAL_SECONDS)} remaining`)
+    setIsCounting(true)
+    localStorage.setItem('taxflow_countdown_state', JSON.stringify({
+      startTime, totalSeconds: TOTAL_SECONDS, trackingNumber: trackNo, isReady: false,
+    }))
+    setShowSuccess(true)
+  }
+
+  const handleTrackRequest = (input?: string) => {
+    const searchTerm = input || searchInput
+    if (!searchTerm || searchTerm.trim() === '') {
+      alert('Please enter a Reference Number or M-Pesa Receipt Number')
+      return
+    }
+    setIsSearching(true)
+    setTimeout(() => {
+      setIsSearching(false)
+      const savedCompleted = localStorage.getItem('taxflow_completed_state')
+      if (savedCompleted) {
+        try {
+          const completedState = JSON.parse(savedCompleted)
+          if (completedState.trackingNumber === searchTerm && completedState.completed) {
+            setOrderStatus('Ready for Download')
+            setIsReady(true)
+            setIsCounting(false)
+            setShowOrderResult(true)
+            setTrackingNumber(searchTerm)
+            localStorage.setItem('taxflow_last_reference', searchTerm)
+            return
+          }
+        } catch (e) { console.error('Error parsing completed state:', e) }
+      }
+      const savedCountdown = localStorage.getItem('taxflow_countdown_state')
+      let remainingTime = 0
+      let isDocReady = false
+      if (savedCountdown) {
+        try {
+          const state = JSON.parse(savedCountdown)
+          if (state.trackingNumber === searchTerm) {
+            const elapsed = Math.floor((Date.now() - state.startTime) / 1000)
+            remainingTime = Math.max(0, state.totalSeconds - elapsed)
+            isDocReady = remainingTime === 0
+          }
+        } catch (e) { console.error('Error parsing countdown state:', e) }
+      }
+      if (isDocReady) {
+        setOrderStatus('Ready for Download')
+        setIsReady(true)
+        setIsCounting(false)
+        localStorage.removeItem('taxflow_countdown_state')
+        localStorage.setItem('taxflow_completed_state', JSON.stringify({
+          trackingNumber: searchTerm, completed: true, timestamp: Date.now()
+        }))
+      } else if (remainingTime > 0) {
+        setOrderStatus(`Processing... ${formatTime(remainingTime)} remaining`)
+        setIsCounting(true)
+        setIsReady(false)
+        setCountdown(remainingTime)
+      } else {
+        setOrderStatus('Processing')
+      }
+      setShowOrderResult(true)
+      setTrackingNumber(searchTerm)
+      localStorage.setItem('taxflow_last_reference', searchTerm)
+    }, 1500)
+  }
+
+  const handleDownload = () => alert('Your KRA certificate is downloading...')
+
+  const formatTime = (seconds: number) => {
+    const mins = Math.floor(seconds / 60)
+    const secs = seconds % 60
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+  }
+
+  // Shared "payment in progress" flag for the KRA PIN (paid) mode
+  const isPaymentBusy = reprintFlow === 'processing' || reprintFlow === 'pending'
 
   return (
-    <div className={`tf ${inter.className}`}>
-      <title>Taxflow – KRA tax tools and automation</title>
-      <style dangerouslySetInnerHTML={{ __html: css }} />
+    <div className="min-h-screen flex flex-col bg-[#fafafa] font-sans selection:bg-blue-100 selection:text-blue-900">
+      {/* -------- HEADER (shared component) -------- */}
+      <Navbar onSearchClick={() => setShowCheckStatus(true)} />
 
-      <header>
-        <div className="w row between">
-          <a href="#" className="logo">Taxflow.</a>
-          <nav>
-            {["Products", "Services", "Integrations", "eTIMS", "Resources", "Pricing", "Contact"].map((n) => (
-              <a key={n} href="#">{n}</a>
-            ))}
-          </nav>
-          <div className="row">
-            <a href="#" className="btn signin">Sign in</a>
-            <a href="#" className="btn dark">Get started</a>
-          </div>
-        </div>
-      </header>
+      {/* -------- MAIN CONTENT -------- */}
+      <main className="flex-1 w-full relative">
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-4xl h-[400px] bg-blue-100/40 blur-[100px] rounded-full pointer-events-none -z-10" />
 
-      <main className="w">
-        <section className="hero">
-          <div>
-            <h1>
-              Making everyday tax tasks easier through smart automation.
-            </h1>
-            <p className="muted">Automate your tax processes with TaxFlow Africa. Start with our free tools.</p>
-            <div className="row">
-              <a href="#" className="btn dark">Automate my taxes</a>
-              <a href="#tools" className="btn line">Try free tax tools</a>
-            </div>
-          </div>
-        </section>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-12 sm:pt-12 sm:pb-20">
+          <div className={`transition-all duration-1000 ease-out ${isLoaded ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'}`}>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-start">
 
-        <Workflows />
-
-        <div className="comm" aria-label="Our growing community">
-          <span className="comm-label">OUR GROWING COMMUNITY</span>
-          <div className="comm-track-wrap">
-            <div className="comm-track">
-              {[0, 1].map((dup) => (
-                <div key={dup} className="comm-group" aria-hidden={dup === 1}>
-                  {community.map((name) => (
-                    <span key={name} className="comm-item">{name}</span>
-                  ))}
+              <div className="max-w-2xl mx-auto lg:mx-0">
+                <div className="inline-flex items-center gap-2 bg-white text-blue-700 text-[11px] sm:text-xs font-bold px-3 py-1.5 rounded-full mb-6 shadow-sm ring-1 ring-slate-200/60 uppercase tracking-wide">
+                  <span>Official KRA Ushuru Mashinani Partner</span>
                 </div>
-              ))}
+
+                <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-bold text-[#0a2540] leading-[1.1] mb-6 tracking-tight">
+                  From Tax Complexity
+                  <br />
+                  <span className="text-blue-600">
+                    to Simplicity.
+                  </span>
+                </h1>
+
+                <p className="text-base sm:text-lg text-slate-600 mb-8 leading-relaxed max-w-lg">
+                  Fulfilling your tax obligations shouldn't be complicated. Through the{' '}
+                  <span className="font-semibold text-slate-800">Ushuru Mashinani</span> initiative,
+                  Taxflow Africa simplifies KRA processes so you can file returns, get your KRA PIN,
+                  and stay compliant from anywhere.
+                </p>
+
+                <div className="mt-8">
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-4">
+                    Useful Links
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5 max-w-lg">
+                    <div>
+                      <h3 className="text-[15px] font-semibold text-[#0a2540]">New PIN Registration</h3>
+                      <p className="text-[13px] text-slate-600 mt-1">
+                        To get a new PIN, <Link href="#new-pin" className="text-blue-600 hover:underline">Click Here</Link>
+                      </p>
+                    </div>
+                    <div>
+                      <h3 className="text-[15px] font-semibold text-[#0a2540]">Tax Calculator</h3>
+                      <p className="text-[13px] text-slate-600 mt-1">
+                        Calculate your taxes, <Link href="#tax-calculator" className="text-blue-600 hover:underline">Click Here</Link>
+                      </p>
+                    </div>
+                    <div>
+                      <h3 className="text-[15px] font-semibold text-[#0a2540]">WhatsApp Tax Automation</h3>
+                      <p className="text-[13px] text-slate-600 mt-1">
+                        Automate via WhatsApp, <Link href="#whatsapp-tax" className="text-blue-600 hover:underline">Click Here</Link>
+                      </p>
+                    </div>
+                    <div>
+                      <h3 className="text-[15px] font-semibold text-[#0a2540]">Verify eTIMS Invoice</h3>
+                      <p className="text-[13px] text-slate-600 mt-1">
+                        Check an eTIMS invoice, <Link href="#verify-etims" className="text-blue-600 hover:underline">Click Here</Link>
+                      </p>
+                    </div>
+                    <div>
+                      <h3 className="text-[15px] font-semibold text-[#0a2540]">Verify Exemption Cert</h3>
+                      <p className="text-[13px] text-slate-600 mt-1">
+                        Validate a certificate, <Link href="#verify-exemption" className="text-blue-600 hover:underline">Click Here</Link>
+                      </p>
+                    </div>
+                    <div>
+                      <h3 className="text-[15px] font-semibold text-[#0a2540]">Check My Tax Station</h3>
+                      <p className="text-[13px] text-slate-600 mt-1">
+                        Find your station,{' '}
+                        <button
+                          type="button"
+                          onClick={() => setShowStationForm(true)}
+                          className="text-blue-600 hover:underline"
+                        >
+                          Click Here
+                        </button>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="w-full">
+                <div className="lg:hidden">
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-4">
+                    Select a service to begin:
+                  </p>
+                  <div className="space-y-3">
+                    {serviceCards.map((card, i) => (
+                      <button
+                        key={i}
+                        onClick={card.onClick}
+                        className={`w-full flex items-center gap-4 p-4 rounded-2xl border shadow-sm active:scale-[0.98] transition-all ${
+                          card.isActive
+                            ? `${card.color} border-slate-200`
+                            : 'bg-slate-50 border-slate-200/60 opacity-80'
+                        }`}
+                      >
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${card.isActive ? 'bg-white shadow-sm' : 'bg-slate-200'}`}>
+                          <FileText className={`h-4 w-4 ${card.isActive ? 'text-blue-600' : 'text-slate-500'}`} />
+                        </div>
+                        <div className="text-left flex-1">
+                          <span className={`block text-sm font-bold ${card.isActive ? 'text-[#0a2540]' : 'text-slate-500'}`}>
+                            {card.title}
+                          </span>
+                          <span className="block text-xs text-slate-500 mt-0.5">{card.desc}</span>
+                        </div>
+                        {card.isActive && card.tag && (
+                          <span className={`text-[9px] font-bold px-2 py-1 rounded-full whitespace-nowrap uppercase tracking-wide flex-shrink-0 ${
+                            card.tag === 'NEW'
+                              ? 'text-red-700 bg-red-100'
+                              : 'text-sky-700 bg-sky-100'
+                          }`}>
+                            {card.tag}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="hidden lg:block relative pr-8">
+                  <div className="relative bg-white rounded-[2rem] shadow-[0_8px_40px_rgb(0,0,0,0.04)] ring-1 ring-slate-200/60 overflow-hidden">
+                    <div className="h-1 w-full bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500 opacity-80" />
+
+                    <div className="p-5 sm:p-6">
+                      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                        {serviceCards.map((card, i) => (
+                          <div
+                            key={i}
+                            className={`relative group/card cursor-pointer transition-all duration-300 ${!card.isActive ? 'opacity-90' : ''}`}
+                            onClick={card.onClick}
+                          >
+                            <div className={`relative border rounded-xl p-4 flex flex-col transition-all duration-300 ${
+                              card.isActive
+                                ? `${card.color} ${card.hover} hover:shadow-md hover:-translate-y-0.5`
+                                : 'bg-slate-100/50 border-slate-200 border-dashed hover:border-slate-300 hover:bg-slate-100'
+                            }`}>
+                              <div className="flex items-start justify-between gap-2 mb-1">
+                                <h3 className={`font-bold text-sm ${card.isActive ? 'text-[#0a2540]' : 'text-slate-600'}`}>
+                                  {card.title}
+                                </h3>
+                                {card.isActive && card.tag && (
+                                  <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap uppercase tracking-wide flex-shrink-0 ${
+                                    card.tag === 'NEW'
+                                      ? 'text-red-700 bg-red-100 ring-1 ring-red-200/50'
+                                      : 'text-sky-700 bg-sky-100 ring-1 ring-sky-200/50'
+                                  }`}>
+                                    {card.tag}
+                                  </span>
+                                )}
+                                {!card.isActive && (
+                                  <span className="text-[8px] font-bold text-slate-500 bg-slate-200/70 px-1.5 py-0.5 rounded-full whitespace-nowrap flex-shrink-0 uppercase tracking-wide">
+                                    Soon
+                                  </span>
+                                )}
+                              </div>
+                              <p className={`text-xs leading-snug ${card.isActive ? 'text-slate-600' : 'text-slate-500'}`}>
+                                {card.desc}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-
-        <section className="sec" id="tools">
-          <h2>Tax services and tools</h2>
-          <p className="muted sec-sub">Look up your PIN, check compliance and get KRA certificates.</p>
-          <div className="groups">
-            {toolGroups.map((group) => (
-              <div key={group.heading} className="group">
-                <h3>{group.heading}</h3>
-                {group.tools.map((tool) => (
-                  <a key={tool.title} href="#" className={tool.featured ? "tool featured" : "tool"}>
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d={tool.icon} />
-                    </svg>
-                    <span className="tool-info">
-                      <span className="tool-title">
-                        {tool.title}
-                        {tool.free && <span className="free">Free</span>}
-                      </span>
-                      <span className="tool-text">{tool.text}</span>
-                      <span className="tool-action">{tool.action} →</span>
-                    </span>
-                  </a>
-                ))}
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="sec">
-          <h2>Automate your turnover tax filings</h2>
-          <p className="muted sec-sub">Connect your sales records or upload your sales data. Taxflow tracks your sales, calculates your turnover tax, prepares and files your return, and automatically delivers your Payment Registration Number (PRN).</p>
-          <TurnoverDemo />
-        </section>
-
-        <section className="sec nil-side">
-          <div>
-          <h2>Nil returns for up to 5 KRA PINs</h2>
-          <p className="muted sec-sub">Link your family or clients to one Taxflow account. Every year, Taxflow checks each taxpayer and files a nil return only for those who qualify.</p>
-          <p className="muted">Manage returns for your parents, partner, children with their own KRA PINs, or your clients, without logging in to iTax for each person.</p>
-          <ul className="nil-points">
-            <li><b>Link once.</b> Add up to 5 KRA PINs, each with the owner's permission.</li>
-            <li><b>Checked before filing.</b> Taxflow verifies the PIN, the taxpayer name, the income tax obligation and any income.</li>
-            <li><b>Filed on time.</b> Nil returns for 2026 are due by 30 April 2027.</li>
-            <li><b>Kept informed.</b> Get receipts by WhatsApp or email, and an alert when a PIN needs your attention.</li>
-          </ul>
-          <a href="#" className="btn dark">Link your KRA PINs</a>
-          </div>
-          <NilReturnDemo />
-        </section>
-
-        <section className="sec">
-          <h2>From idea to running workflow</h2>
-          <div className="three">
-            {steps.map(([title, text]) => (
-              <div key={title}>
-                <h3>{title}</h3>
-                <p className="muted">{text}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <div className="cta">
-          <h2>Put your tax on autopilot.</h2>
-          <div className="row">
-            <a href="#" className="btn">Start free</a>
           </div>
         </div>
       </main>
 
-      <Footer />
+      {/* -------- FOOTER -------- */}
+      <footer className="w-full bg-[#0a2540] text-slate-300 mt-auto">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="flex flex-col md:flex-row items-center justify-between gap-4 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-white tracking-tight text-sm">
+                Taxflow<span className="text-blue-400">.</span>
+              </span>
+              <span className="text-slate-500">|</span>
+              <span className="text-slate-400">
+                &copy; {new Date().getFullYear()} Taxflow Africa. All rights reserved.
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+              <Link href="/terms" className="hover:text-white transition-colors">
+                Terms &amp; Conditions
+              </Link>
+              <Link href="/privacy" className="hover:text-white transition-colors">
+                Privacy Policy
+              </Link>
+              <span className="text-slate-500">|</span>
+              <span className="text-blue-400 font-medium">
+                Official KRA Ushuru Mashinani Partner
+              </span>
+            </div>
+          </div>
+        </div>
+      </footer>
+
+      {/* ---------------- FLOATING SUPPORT (WhatsApp) ---------------- */}
+      <a
+        href={SUPPORT_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Chat with support on WhatsApp"
+        className="fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-40 group flex items-center gap-2 bg-[#25D366] hover:bg-[#1ebe5a] text-white rounded-full shadow-lg shadow-emerald-900/20 hover:shadow-xl transition-all duration-300 hover:-translate-y-0.5 pl-4 pr-4 py-3"
+      >
+        <MessageCircle className="h-5 w-5" />
+        <span className="text-sm font-semibold">Support</span>
+      </a>
+
+      {/* ---------------- FIXED CORNER ARROW (Spotify Style) ---------------- */}
+      {!isSupplierDrawerOpen && (
+        <div
+          onClick={() => setIsSupplierDrawerOpen(true)}
+          className="fixed right-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-white rounded-l-xl shadow-[-4px_0_10px_rgba(0,0,0,0.1)] items-center justify-center cursor-pointer hover:bg-slate-50 transition-all z-40 hidden lg:flex border border-slate-200 border-r-0"
+        >
+          <ChevronLeft className="w-5 h-5 text-slate-500" />
+        </div>
+      )}
+
+      {/* ---------------- SUPPLIER DRAWER ---------------- */}
+      {isSupplierDrawerOpen && (
+        <div className="fixed inset-0 z-[100] bg-slate-900/40 backdrop-blur-sm flex justify-end" onClick={() => setIsSupplierDrawerOpen(false)}>
+          <div className="w-full max-w-sm bg-white h-full shadow-2xl flex flex-col relative" onClick={(e) => e.stopPropagation()}>
+
+            <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+              <h2 className="text-lg font-bold text-[#0a2540]">Supplier Compliance</h2>
+              <button onClick={() => setIsSupplierDrawerOpen(false)} className="text-slate-500 hover:text-slate-800 p-1 bg-white rounded-full border border-slate-200">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              {[
+                { title: 'Nil Tax Automation', icon: FileCheck },
+                { title: 'Landlord Tax Management', icon: Home },
+                { title: 'Supplier Verification Compliance', icon: UserCheck },
+                { title: 'Exempted Tax Check', icon: ShieldCheck },
+                { title: 'Business Invoice Track', icon: Receipt },
+              ].map((item, idx) => (
+                <button
+                  key={idx}
+                  onClick={() => {
+                    setComingSoonTitle(item.title);
+                    setShowComingSoon(true);
+                    setIsSupplierDrawerOpen(false);
+                  }}
+                  className="w-full text-left px-5 py-4 border-b border-slate-100 flex items-center gap-4 hover:bg-slate-50 transition-colors group"
+                >
+                  <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 group-hover:bg-blue-50 group-hover:text-blue-600 transition-colors">
+                    <item.icon className="w-5 h-5" />
+                  </div>
+                  <span className="text-[15px] font-semibold text-slate-700 group-hover:text-[#0a2540]">{item.title}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- MODALS ---------------- */}
+
+      {showNearestCyberForm && (
+        <ModalOverlay onClose={() => setShowNearestCyberForm(false)} size="large">
+          <div className="text-center mb-6 sm:mb-8">
+            <div className="bg-blue-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 sm:mb-5 ring-1 ring-blue-100">
+              <MapPin className="h-7 w-7 sm:h-8 sm:w-8 text-blue-600" />
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Find Nearest Cyber/Print Point</h2>
+            <p className="text-sm sm:text-base text-slate-500 mt-2">Locate cybercafés or print shops near your current location</p>
+          </div>
+
+          {isLocating ? (
+            <div className="text-center py-8">
+              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+              <p className="text-slate-500">Getting your location...</p>
+            </div>
+          ) : locationError ? (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-center">
+              <AlertCircle className="h-8 w-8 text-red-500 mx-auto mb-3" />
+              <p className="text-red-700 font-semibold mb-2">Location Error</p>
+              <p className="text-sm text-red-600">{locationError}</p>
+              <button onClick={handleFindNearestCyber} className="mt-4 bg-red-600 text-white px-6 py-2 rounded-lg text-sm font-semibold hover:bg-red-700">
+                Try Again
+              </button>
+            </div>
+          ) : userLocation ? (
+            <div>
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 mb-6">
+                <div className="flex items-center gap-2 mb-2">
+                  <Navigation className="h-4 w-4 text-blue-600" />
+                  <span className="text-sm font-semibold text-slate-700">Your Location</span>
+                </div>
+                <p className="text-xs text-slate-500 font-mono">
+                  Lat: {userLocation.lat.toFixed(4)}, Lng: {userLocation.lng.toFixed(4)}
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Nearby Cybercafés &amp; Print Points</p>
+                {[
+                  { name: 'Cyber Hub Kenya', dist: '0.3 km', address: 'Tom Mboya Street' },
+                  { name: 'Digital Point Cyber', dist: '0.8 km', address: 'Moi Avenue' },
+                  { name: 'E-Solutions Cyber', dist: '1.2 km', address: 'Kenyatta Avenue' },
+                  { name: 'Quick Print & Cyber', dist: '1.5 km', address: 'River Road' },
+                ].map((cyber, i) => (
+                  <div key={i} className="flex items-start justify-between p-3 bg-white border border-slate-200 rounded-xl">
+                    <div>
+                      <p className="font-semibold text-slate-800 text-sm">{cyber.name}</p>
+                      <p className="text-xs text-slate-400">{cyber.address}</p>
+                    </div>
+                    <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2 py-1 rounded-full">{cyber.dist}</span>
+                  </div>
+                ))}
+                <a
+                  href={`https://www.google.com/maps/search/cybercafe/@${userLocation.lat},${userLocation.lng},14z`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full mt-4 bg-[#0a2540] text-white py-3.5 sm:py-4 rounded-xl font-semibold hover:bg-[#112d4e] transition-all flex items-center justify-center gap-2 text-base sm:text-lg shadow-lg shadow-slate-200"
+                >
+                  <ExternalLink className="h-5 w-5" />
+                  Open in Google Maps
+                </a>
+              </div>
+            </div>
+          ) : (
+            <div className="text-center py-8">
+              <p className="text-slate-500 mb-4">Click the button below to find cybercafés or print points near you.</p>
+              <button onClick={handleFindNearestCyber} className="bg-[#0a2540] text-white px-8 py-4 rounded-xl font-semibold hover:bg-[#112d4e] transition-all text-base sm:text-lg shadow-lg">
+                Locate Me
+              </button>
+            </div>
+          )}
+        </ModalOverlay>
+      )}
+
+      {showComingSoon && (
+        <ModalOverlay onClose={() => setShowComingSoon(false)} size="large">
+          <div className="text-center">
+            <div className="bg-amber-50 rounded-full w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center mx-auto mb-5 sm:mb-6 ring-1 ring-amber-100">
+              <ClockIcon className="h-10 w-10 sm:h-12 sm:w-12 text-amber-500" />
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Coming Soon!</h2>
+            <p className="text-sm sm:text-base text-slate-500 mt-2">
+              <span className="font-semibold text-slate-700">{comingSoonTitle}</span> are currently in development.
+            </p>
+            <div className="bg-amber-50/50 border border-amber-200 rounded-xl p-4 mt-6">
+              <div className="flex items-center justify-center gap-2">
+                <AlertCircle className="h-5 w-5 text-amber-500" />
+                <span className="text-sm text-amber-700">This feature will be available soon</span>
+              </div>
+            </div>
+            <button onClick={() => setShowComingSoon(false)} className="w-full mt-6 bg-[#0a2540] text-white py-3.5 sm:py-4 rounded-xl font-semibold hover:bg-[#112d4e] transition-all text-base sm:text-lg shadow-lg">
+              Got it
+            </button>
+          </div>
+        </ModalOverlay>
+      )}
+
+      {showKRAPopup && (
+        <ModalOverlay onClose={() => setShowKRAPopup(false)} size="large">
+          <div className="text-center mb-6 sm:mb-8">
+            <div className="bg-blue-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 sm:mb-5 ring-1 ring-blue-100">
+              <FileText className="h-7 w-7 sm:h-8 sm:w-8 text-blue-600" />
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">KRA Tax Services</h2>
+          </div>
+          <div className="space-y-3 sm:space-y-4">
+            <button
+              onClick={() => { setShowKRAPopup(false); setShowCheckStatus(true) }}
+              className="w-full flex items-center justify-between p-4 sm:p-5 bg-slate-50 hover:bg-slate-100 rounded-2xl transition-all border border-slate-200 hover:border-slate-300"
+            >
+              <div className="flex items-center gap-3 sm:gap-4">
+                <div className="bg-white rounded-xl p-2.5 shadow-sm ring-1 ring-slate-200">
+                  <Search className="h-5 w-5 sm:h-6 sm:w-6 text-slate-700" />
+                </div>
+                <div className="text-left">
+                  <span className="font-bold text-[#0a2540] text-base sm:text-lg">Track My Request</span>
+                  <p className="text-xs sm:text-sm text-slate-500">Check your order progress</p>
+                </div>
+              </div>
+              <ArrowRight className="h-5 w-5 text-slate-400" />
+            </button>
+          </div>
+        </ModalOverlay>
+      )}
+
+      {/* ------------ CHECK OBLIGATIONS FORM ------------ */}
+      {showObligationsForm && (
+        <ModalOverlay onClose={() => { setShowObligationsForm(false); resetObligationsForm() }} size="large">
+          <div className="text-center mb-6">
+            <div className="bg-emerald-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-emerald-100">
+              <FileText className="h-7 w-7 sm:h-8 sm:w-8 text-emerald-600" />
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Check My Obligations</h2>
+            <p className="text-sm sm:text-base text-slate-500 mt-1">View all your active tax obligations from KRA.</p>
+          </div>
+
+          <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200/60">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Your data is processed in line with the Kenya Data Protection Act, 2019.{' '}
+              <a
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
+              >
+                How we handle your data
+              </a>
+            </p>
+          </div>
+
+          {obligationsError && (
+            <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-red-700">{obligationsError}</p>
+            </div>
+          )}
+
+          {!obligationsResult ? (
+            <form className="space-y-4" onSubmit={handleObligationsSubmit}>
+              <div>
+                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                  KRA PIN <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={obligationsPin}
+                  onChange={(e) => setObligationsPin(e.target.value.toUpperCase())}
+                  placeholder="e.g. A020360004V"
+                  disabled={isFetchingObligations}
+                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
+                />
+              </div>
+
+
+              <button
+                type="submit"
+                disabled={isFetchingObligations}
+                className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
+                  isFetchingObligations
+                    ? 'bg-slate-300 text-white cursor-wait'
+                    : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
+                }`}
+              >
+                {isFetchingObligations ? (
+                  <>
+                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    Checking Obligations...
+                  </>
+                ) : (
+                  <>Check Obligations<span className="text-lg leading-none">&rarr;</span></>
+                )}
+              </button>
+            </form>
+          ) : (
+            <div className="mt-5 space-y-4">
+              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
+                <div className="bg-emerald-50 px-4 py-3 border-b border-emerald-100 flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 text-emerald-600" />
+                  <span className="text-sm font-semibold text-emerald-800">Obligations Found ({obligationsResult.length})</span>
+                </div>
+                <div className="p-4 space-y-2 max-h-64 overflow-y-auto">
+                  {obligationsResult.map((ob) => (
+                    <div key={ob.id} className="flex items-start justify-between p-3 bg-slate-50 border border-slate-100 rounded-lg">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-slate-800 truncate">{ob.name}</p>
+                        <p className="text-[10px] text-slate-500 font-mono uppercase">{ob.id}</p>
+                      </div>
+                      <span className="ml-3 px-2 py-0.5 rounded text-[10px] font-bold bg-white text-slate-600 border border-slate-200">
+                        {ob.type}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                onClick={resetObligationsForm}
+                className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
+              >
+                Check Another PIN
+              </button>
+            </div>
+          )}
+
+          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
+            <p className="text-xs text-slate-400">
+              Powered by <span className="font-semibold text-slate-500">Xeco Group</span>
+            </p>
+          </div>
+        </ModalOverlay>
+      )}
+
+      {/* ------------ TAX EXEMPTION FORM ------------ */}
+      {showExemptionForm && (
+        <ModalOverlay onClose={() => { setShowExemptionForm(false); resetExemptionForm() }} size="large">
+          <div className="text-center mb-6">
+            <div className="bg-amber-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-amber-100">
+              <ShieldAlert className="h-7 w-7 sm:h-8 sm:w-8 text-amber-600" />
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Tax Exemption Status</h2>
+            <p className="text-sm sm:text-base text-slate-500 mt-1">Check if you are exempted from paying Income Tax.</p>
+          </div>
+
+          <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200/60">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Your data is processed in line with the Kenya Data Protection Act, 2019.{' '}
+              <a
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
+              >
+                How we handle your data
+              </a>
+            </p>
+          </div>
+
+          {exemptionError && (
+            <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-red-700">{exemptionError}</p>
+            </div>
+          )}
+
+          {!exemptionResult ? (
+            <form className="space-y-4" onSubmit={handleExemptionSubmit}>
+              <div>
+                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                  KRA PIN <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={exemptionPin}
+                  onChange={(e) => setExemptionPin(e.target.value.toUpperCase())}
+                  placeholder="e.g. A020360004V"
+                  disabled={isFetchingExemption}
+                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
+                />
+              </div>
+
+
+              <button
+                type="submit"
+                disabled={isFetchingExemption}
+                className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
+                  isFetchingExemption
+                    ? 'bg-slate-300 text-white cursor-wait'
+                    : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
+                }`}
+              >
+                {isFetchingExemption ? (
+                  <>
+                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    Checking Status...
+                  </>
+                ) : (
+                  <>Check Exemption Status<span className="text-lg leading-none">&rarr;</span></>
+                )}
+              </button>
+            </form>
+          ) : (
+            <div className="mt-5 space-y-4">
+              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
+                <div className={`px-4 py-3 border-b flex items-center gap-2 ${
+                  (exemptionResult.response_code === '200' && exemptionResult.cert_no)
+                    ? 'bg-emerald-50 border-emerald-100'
+                    : 'bg-red-50 border-red-100'
+                }`}>
+                  {(exemptionResult.response_code === '200' && exemptionResult.cert_no)
+                    ? <CheckCircle className="w-4 h-4 text-emerald-600" />
+                    : <AlertCircle className="w-4 h-4 text-red-600" />
+                  }
+                  <span className={`text-sm font-semibold ${
+                    (exemptionResult.response_code === '200' && exemptionResult.cert_no)
+                      ? 'text-emerald-800'
+                      : 'text-red-800'
+                  }`}>
+                    {(exemptionResult.response_code === '200' && exemptionResult.cert_no)
+                      ? 'Valid Exemption Certificate Found'
+                      : (exemptionResult.response_message || 'No Valid Exemption Certificate Found')}
+                  </span>
+                </div>
+                {exemptionResult.response_code === '200' && exemptionResult.cert_no && (
+                  <div className="p-4 space-y-3 text-sm">
+                    <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                      <span className="text-slate-500">Certificate No</span>
+                      <span className="font-mono font-bold text-slate-900">{exemptionResult.cert_no}</span>
+                    </div>
+                    <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                      <span className="text-slate-500">Effective Date</span>
+                      <span className="font-medium text-slate-900">{exemptionResult.cert_eff_date}</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-500">Expiry Date</span>
+                      <span className="font-medium text-slate-900">{exemptionResult.cert_expiry_date}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                onClick={resetExemptionForm}
+                className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
+              >
+                Check Another PIN
+              </button>
+            </div>
+          )}
+
+          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
+            <p className="text-xs text-slate-400">
+              Powered by <span className="font-semibold text-slate-500">Xeco Group</span>
+            </p>
+          </div>
+        </ModalOverlay>
+      )}
+
+      {/* ------------ MY TAX STATION FORM ------------ */}
+      {showStationForm && (
+        <ModalOverlay onClose={() => { setShowStationForm(false); resetStationForm() }} size="large">
+          <div className="text-center mb-6">
+            <div className="bg-teal-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-teal-100">
+              <MapPin className="h-7 w-7 sm:h-8 sm:w-8 text-teal-600" />
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">My Tax Station Office</h2>
+            <p className="text-sm sm:text-base text-slate-500 mt-1">Find the KRA tax station assigned to your PIN.</p>
+          </div>
+
+          <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200/60">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Your data is processed in line with the Kenya Data Protection Act, 2019.{' '}
+              <a
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
+              >
+                How we handle your data
+              </a>
+            </p>
+          </div>
+
+          {stationError && (
+            <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-red-700">{stationError}</p>
+            </div>
+          )}
+
+          {!stationResult ? (
+            <form className="space-y-4" onSubmit={handleStationSubmit}>
+              <div>
+                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                  KRA PIN <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={stationPin}
+                  onChange={(e) => setStationPin(e.target.value.toUpperCase())}
+                  placeholder="e.g. A020360004V"
+                  disabled={isFetchingStation}
+                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
+                />
+              </div>
+
+
+              <button
+                type="submit"
+                disabled={isFetchingStation}
+                className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
+                  isFetchingStation
+                    ? 'bg-slate-300 text-white cursor-wait'
+                    : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
+                }`}
+              >
+                {isFetchingStation ? (
+                  <>
+                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    Finding your station...
+                  </>
+                ) : (
+                  <>Find My Tax Station<span className="text-lg leading-none">&rarr;</span></>
+                )}
+              </button>
+            </form>
+          ) : (
+            <div className="mt-5 space-y-4">
+              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
+                <div className="bg-teal-50 px-4 py-3 border-b border-teal-100 flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 text-teal-600" />
+                  <span className="text-sm font-semibold text-teal-800">Station Found</span>
+                </div>
+                <div className="p-4 space-y-3 text-sm">
+                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                    <span className="text-slate-500">KRA PIN</span>
+                    <span className="font-mono font-bold text-[#0a2540]">{stationResult.kraPin}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-500">Tax Station</span>
+                    <span className="font-semibold text-slate-900">{stationResult.stationName}</span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={resetStationForm}
+                className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
+              >
+                Check Another PIN
+              </button>
+            </div>
+          )}
+
+          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
+            <p className="text-xs text-slate-400">
+              Powered by <span className="font-semibold text-slate-500">Xeco Group</span>
+            </p>
+          </div>
+        </ModalOverlay>
+      )}
+
+      {/* ------------ VERIFY KRA CERTIFICATES AND LICENSES FORM ------------ */}
+      {showVerifyCertForm && (
+        <ModalOverlay onClose={() => { setShowVerifyCertForm(false); resetVerifyCertForm() }} size="large">
+          <div className="text-center mb-6">
+            <div className="bg-rose-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-rose-100">
+              <Award className="h-7 w-7 sm:h-8 sm:w-8 text-rose-600" />
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Verify Certificates & Licenses</h2>
+            <p className="text-sm sm:text-base text-slate-500 mt-1">Verify Tax Compliance Certificates (TCC) and eTIMS Invoices.</p>
+          </div>
+
+          <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200/60">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Your data is processed in line with the Kenya Data Protection Act, 2019.{' '}
+              <a
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
+              >
+                How we handle your data
+              </a>
+            </p>
+          </div>
+
+          {certError && (
+            <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-red-700">{certError}</p>
+            </div>
+          )}
+
+          {!certResult ? (
+            <form className="space-y-4" onSubmit={handleVerifyCertSubmit}>
+
+              <div>
+                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                  Certificate Category <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <select
+                    value={certType}
+                    onChange={(e) => setCertType(e.target.value)}
+                    disabled={isVerifyingCert}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 appearance-none focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all cursor-pointer disabled:bg-slate-50 disabled:cursor-not-allowed"
+                  >
+                    <option value="tcc">Tax Compliance Certificate</option>
+                    <option value="etims">eTIMS Invoice</option>
+                  </select>
+                  <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
+                    <ChevronDown className="w-4 h-4" />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                  {certType === 'tcc' ? 'Certificate Number' : 'Invoice Number'} <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={certNumber}
+                  onChange={(e) => setCertNumber(e.target.value.toUpperCase())}
+                  placeholder={certType === 'tcc' ? 'Certificate. No.' : 'eTims Invoice No.'}
+                  disabled={isVerifyingCert}
+                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                  KRA Pin Number <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={certPin}
+                  onChange={(e) => setCertPin(e.target.value.toUpperCase())}
+                  placeholder="KRA Pin. No."
+                  disabled={isVerifyingCert}
+                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
+                />
+              </div>
+
+
+              <button
+                type="submit"
+                disabled={isVerifyingCert}
+                className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
+                  isVerifyingCert
+                    ? 'bg-slate-300 text-white cursor-wait'
+                    : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
+                }`}
+              >
+                {isVerifyingCert ? (
+                  <>
+                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    Verifying...
+                  </>
+                ) : (
+                  <>Verify {certType === 'tcc' ? 'Certificate' : 'Invoice'}<span className="text-lg leading-none">&rarr;</span></>
+                )}
+              </button>
+            </form>
+          ) : (
+            <div className="mt-5 space-y-4">
+              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
+                <div className="bg-emerald-50 px-4 py-3 border-b border-emerald-100 flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 text-emerald-600" />
+                  <span className="text-sm font-semibold text-emerald-800">Verified Successfully</span>
+                </div>
+                <div className="p-4 space-y-3 text-sm">
+                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                    <span className="text-slate-500">Taxpayer PIN</span>
+                    <span className="font-mono font-bold text-slate-900">{certResult.kraPIN}</span>
+                  </div>
+                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                    <span className="text-slate-500">{certType === 'tcc' ? 'TCC Number' : 'Invoice Number'}</span>
+                    <span className="font-mono font-bold text-[#0a2540]">{certResult.tccNumber || certNumber}</span>
+                  </div>
+                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                    <span className="text-slate-500">Status</span>
+                    <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                      certResult.tccStatus === 'Approved' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+                    }`}>
+                      {certResult.tccStatus}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                    <span className="text-slate-500">Issue Date</span>
+                    <span className="font-medium text-slate-900">{certResult.issueDate}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-500">Expiry Date</span>
+                    <span className="font-medium text-slate-900">{certResult.expiryDate}</span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={resetVerifyCertForm}
+                className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
+              >
+                Verify Another Document
+              </button>
+            </div>
+          )}
+
+          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
+            <p className="text-xs text-slate-400">
+              Powered by <span className="font-semibold text-slate-500">Xeco Group</span>
+            </p>
+          </div>
+        </ModalOverlay>
+      )}
+
+      {/* ------------ VERIFY KRA PIN FORM ------------ */}
+      {showVerifyForm && (
+        <ModalOverlay onClose={() => { setShowVerifyForm(false); resetVerifyForm() }} size="large">
+          <div className="text-center mb-6">
+            <div className="bg-violet-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-violet-100">
+              <ShieldCheck className="h-7 w-7 sm:h-8 sm:w-8 text-violet-600" />
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">Verify KRA PIN</h2>
+            <p className="text-sm sm:text-base text-slate-500 mt-1">Confirm a KRA PIN and check its status instantly.</p>
+          </div>
+
+          <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200/60">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Your data is processed in line with the Kenya Data Protection Act, 2019.{' '}
+              <a
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
+              >
+                How we handle your data
+              </a>
+            </p>
+          </div>
+
+          {verifyError && (
+            <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-red-700">{verifyError}</p>
+            </div>
+          )}
+
+          {!verifyResult ? (
+            <form className="space-y-4" onSubmit={handleVerifySubmit}>
+              <div>
+                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                  KRA PIN <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={verifyPin}
+                  onChange={(e) => setVerifyPin(e.target.value.toUpperCase())}
+                  placeholder="e.g. A020360004V"
+                  disabled={isVerifying}
+                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
+                />
+              </div>
+
+
+              <button
+                type="submit"
+                disabled={isVerifying}
+                className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
+                  isVerifying
+                    ? 'bg-slate-300 text-white cursor-wait'
+                    : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
+                }`}
+              >
+                {isVerifying ? (
+                  <>
+                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    Verifying PIN...
+                  </>
+                ) : (
+                  <>Verify KRA PIN<span className="text-lg leading-none">&rarr;</span></>
+                )}
+              </button>
+            </form>
+          ) : (
+            <div className="mt-5 space-y-4">
+              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
+                <div className="bg-emerald-50 px-4 py-3 border-b border-emerald-100 flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 text-emerald-600" />
+                  <span className="text-sm font-semibold text-emerald-800">PIN Verified Successfully</span>
+                </div>
+                <div className="p-4 space-y-3 text-sm">
+                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                    <span className="text-slate-500">Taxpayer Name</span>
+                    <span className="font-semibold text-slate-900">{verifyResult.taxpayerName}</span>
+                  </div>
+                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                    <span className="text-slate-500">KRA PIN</span>
+                    <span className="font-mono font-bold text-[#0a2540]">{verifyResult.kraPin}</span>
+                  </div>
+                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                    <span className="text-slate-500">Status</span>
+                    <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                      verifyResult.status === 'Active' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+                    }`}>
+                      {verifyResult.status}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-500">Taxpayer Type</span>
+                    <span className="font-semibold text-slate-900">{verifyResult.taxpayerType}</span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={resetVerifyForm}
+                className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
+              >
+                Verify Another PIN
+              </button>
+            </div>
+          )}
+
+          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
+            <p className="text-xs text-slate-400">
+              Powered by <span className="font-semibold text-slate-500">Xeco Group</span>
+            </p>
+          </div>
+        </ModalOverlay>
+      )}
+
+      {/* Find My KRA PIN Form */}
+      {showFindPINForm && (
+        <ModalOverlay onClose={() => { setShowFindPINForm(false); resetPinForm() }} size="large">
+          <div className="text-center mb-6">
+            <div className="bg-sky-50 rounded-2xl p-4 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center mx-auto mb-4 ring-1 ring-sky-100">
+              <Search className="h-7 w-7 sm:h-8 sm:w-8 text-sky-600" />
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-[#0a2540] tracking-tight">{lookupMode === 'pin' ? 'Request KRA PIN Certificate' : 'Find My KRA PIN'}</h2>
+            <p className="text-sm sm:text-base text-slate-500 mt-1">{lookupMode === 'pin' ? 'Request and download your certificate' : 'Retrieve your KRA PIN instantly'}</p>
+          </div>
+
+          <div className="bg-slate-50 rounded-xl p-4 mb-6 border border-slate-200/60">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Your data is processed in line with the Kenya Data Protection Act, 2019.{' '}
+              <a
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
+              >
+                How we handle your data
+              </a>
+            </p>
+          </div>
+
+          {lookupMode === 'id' && (
+            <>
+              {pinError && (
+                <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
+                  <p className="text-sm text-red-700">{pinError}</p>
+                </div>
+              )}
+
+              <form className="space-y-4" onSubmit={handlePinSubmit}>
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                    ID / PASSPORT NUMBER <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={pinId}
+                    onChange={(e) => setPinId(e.target.value)}
+                    placeholder="e.g. 12345678"
+                    disabled={isLoadingPin || showPinResult}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all disabled:bg-slate-50 disabled:cursor-not-allowed"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">TAXPAYER TYPE</label>
+                  <div className="relative">
+                    <select
+                      value={taxpayerType}
+                      onChange={(e) => setTaxpayerType(e.target.value)}
+                      disabled={isLoadingPin || showPinResult}
+                      className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 appearance-none focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all cursor-pointer disabled:bg-slate-50 disabled:cursor-not-allowed"
+                    >
+                      {TAXPAYER_TYPES.map((t) => (
+                        <option key={t.code} value={t.code}>{t.label}</option>
+                      ))}
+                    </select>
+                    <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
+                      <ChevronRight className="w-4 h-4 rotate-90" />
+                    </div>
+                  </div>
+                </div>
+
+                {!showPinResult && !isLoadingPin && (
+                  <div className="pt-1">
+                    <label className="flex items-start gap-3 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={agreedToTerms}
+                        onChange={(e) => {
+                          setAgreedToTerms(e.target.checked)
+                          if (e.target.checked) setPinError('')
+                        }}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0a2540] focus:ring-[#0a2540] cursor-pointer"
+                      />
+                      <span className="text-xs sm:text-sm text-slate-600 leading-snug">
+                        I agree to submit my information and accept the{' '}
+                        <a
+                          href="/terms"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[#0a2540] font-semibold underline underline-offset-2 hover:text-blue-600 transition-colors"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          Terms and Conditions
+                        </a>.
+                      </span>
+                    </label>
+                  </div>
+                )}
+
+                {!showPinResult && (
+                  <>
+                    <button
+                      type="submit"
+                      disabled={isLoadingPin || !agreedToTerms}
+                      className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
+                        isLoadingPin || !agreedToTerms
+                          ? 'bg-slate-300 text-white cursor-wait'
+                          : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
+                      }`}
+                    >
+                      {isLoadingPin ? (
+                        <>
+                          <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                          </svg>
+                          Fetching your KRA PIN...
+                        </>
+                      ) : (
+                        <>Find My KRA PIN<span className="text-lg leading-none">&rarr;</span></>
+                      )}
+                    </button>
+                  </>
+                )}
+              </form>
+
+              {isLoadingPin && !showPinResult && (
+                <div className="mt-5 space-y-4 animate-pulse">
+                  <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                    <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
+                      <div className="w-4 h-4 rounded-full bg-slate-200" />
+                      <div className="h-4 w-24 bg-slate-200 rounded" />
+                    </div>
+                    <div className="p-4 space-y-3">
+                      <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+                        <div className="h-4 w-20 bg-slate-200 rounded" />
+                        <div className="h-4 w-32 bg-slate-200 rounded" />
+                      </div>
+                      <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+                        <div className="h-4 w-16 bg-slate-200 rounded" />
+                        <div className="h-4 w-28 bg-slate-200 rounded" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {showPinResult && pinResult && (
+                <div className="mt-5 space-y-4">
+                  <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
+                    <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
+                      <CheckCircle className="w-4 h-4 text-emerald-500" />
+                      <span className="text-sm font-semibold text-slate-800">PIN Found</span>
+                    </div>
+                    <div className="p-4 space-y-3 text-sm">
+                      <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                        <span className="text-slate-500">Taxpayer</span>
+                        <span className="font-semibold text-slate-900">{maskName(pinResult.taxpayerName)}</span>
+                      </div>
+                      <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                        <span className="text-slate-500">KRA PIN</span>
+                        <div className="flex items-center gap-2 relative">
+                          <span className="font-mono font-bold text-[#0a2540] text-base">{pinResult.kraPin}</span>
+                          <button onClick={handleCopyPin} className="text-slate-400 hover:text-slate-600 p-1" title="Copy PIN">
+                            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                            </svg>
+                          </button>
+                          {copied && <span className="absolute -top-8 right-0 text-xs text-white font-medium bg-slate-800 px-2 py-1 rounded shadow-sm">Copied!</span>}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {reprintFlow === 'idle' && isReprintWindowOpen() && (
+                    <button
+                      onClick={handleGoToReprint}
+                      className="w-full bg-white border border-emerald-500 text-emerald-700 font-semibold text-sm py-3 rounded-xl hover:bg-emerald-50 transition-all flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      <Download className="w-4 h-4" />
+                      Reprint KRA Certificate
+                    </button>
+                  )}
+
+                  <button
+                    onClick={resetPinForm}
+                    className="w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm py-3 rounded-xl transition-all flex items-center justify-center gap-2"
+                  >
+                    Fetch Another PIN
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          {lookupMode === 'pin' && (
+            <>
+              {reprintOnlyError && reprintFlow !== 'error' && (
+                <div className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
+                  <p className="text-sm text-red-700">{reprintOnlyError}</p>
+                </div>
+              )}
+
+              <form className="space-y-4" onSubmit={handlePinModeSubmit}>
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                    KRA PIN <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={pinId}
+                    onChange={(e) => setPinId(e.target.value.toUpperCase())}
+                    placeholder="e.g. A0123456789Z"
+                    disabled={isPaymentBusy || reprintFlow === 'success'}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all font-mono uppercase disabled:bg-slate-50 disabled:cursor-not-allowed"
+                  />
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    Enter the KRA PIN you already have. We'll request the certificate from KRA and send it to you on WhatsApp and email.
+                  </p>
+                </div>
+
+                {/* Email (required by KRA request) */}
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                    Email Address <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                      <Mail className="h-4 w-4 text-slate-400" />
+                    </div>
+                    <input
+                      type="email"
+                      required
+                      value={reprintOnlyEmail}
+                      onChange={(e) => setReprintOnlyEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      disabled={isPaymentBusy || reprintFlow === 'success'}
+                      className="w-full bg-white border border-slate-300 rounded-xl pl-10 pr-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all disabled:bg-slate-50 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    A copy of your certificate will also be sent here.
+                  </p>
+                </div>
+
+                {/* WhatsApp delivery number */}
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                    WhatsApp Number <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                      <MessageCircle className="h-4 w-4 text-slate-400" />
+                    </div>
+                    <input
+                      type="tel"
+                      required
+                      value={reprintOnlyWhatsApp}
+                      onChange={(e) => setReprintOnlyWhatsApp(e.target.value)}
+                      placeholder="e.g. 0712345678"
+                      disabled={isPaymentBusy || reprintFlow === 'success'}
+                      className="w-full bg-white border border-slate-300 rounded-xl pl-10 pr-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all disabled:bg-slate-50 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    Your certificate will be sent to this WhatsApp number.
+                  </p>
+                </div>
+
+                {/* M-Pesa Payment Number */}
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                    M-Pesa Payment Number <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                      <Smartphone className="h-4 w-4 text-slate-400" />
+                    </div>
+                    <input
+                      type="tel"
+                      required
+                      value={reprintOnlyPaymentNo}
+                      onChange={(e) => setReprintOnlyPaymentNo(e.target.value)}
+                      placeholder="e.g. 0712345678"
+                      disabled={isPaymentBusy || reprintFlow === 'success'}
+                      className="w-full bg-white border border-slate-300 rounded-xl pl-10 pr-4 py-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0a2540]/20 focus:border-[#0a2540] transition-all disabled:bg-slate-50 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    You will receive an M-Pesa STK push for KES {REPRINT_FEE}.
+                  </p>
+                </div>
+
+                {/* Fee Summary */}
+                <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/60 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-600">Certificate Reprint Fee</span>
+                  <span className="text-sm font-bold text-[#0a2540]">KES {REPRINT_FEE}.00</span>
+                </div>
+
+                {/* Pay button - ENABLED */}
+                <button
+                  type="submit"
+                  disabled={isPaymentBusy || reprintFlow === 'success'}
+                  className={`w-full font-semibold text-base py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
+                    isPaymentBusy || reprintFlow === 'success'
+                      ? 'bg-slate-300 text-white cursor-wait'
+                      : 'bg-[#0a2540] hover:bg-[#112d4e] text-white shadow-md'
+                  }`}
+                >
+                  {reprintFlow === 'processing' ? (
+                    <>
+                      <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                      </svg>
+                      Initiating M-Pesa...
+                    </>
+                  ) : reprintFlow === 'pending' ? (
+                    <>Waiting for Payment Confirmation...</>
+                  ) : reprintFlow === 'success' ? (
+                    <>
+                      <CheckCircle className="w-5 h-5" />
+                      Payment Successful!
+                    </>
+                  ) : (
+                    <>Pay &amp; Download<span className="text-lg leading-none">&rarr;</span></>
+                  )}
+                </button>
+
+                <button
+                    type="button"
+                    onClick={openTokenPay}
+                    disabled={isPaymentBusy || reprintFlow === 'success'}
+                    className="w-full font-semibold text-base py-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Pay with Tokens ({TOKEN_REPRINT_COST} tokens)
+                  </button>
+                {!tokenPayOpen && tokenPayError && <p className="text-sm text-red-700">{tokenPayError}</p>}
+              </form>
+            </>
+          )}
+
+          <div className="mt-6 pt-4 border-t border-slate-100 text-center">
+            <p className="text-xs text-slate-400">
+              Powered by <span className="font-semibold text-slate-500">Xeco Group</span>
+            </p>
+          </div>
+        </ModalOverlay>
+      )}
+      {tokenPayOpen && (
+        <ModalOverlay onClose={() => setTokenPayOpen(false)}>
+          {!tokenPaySuccess ? (
+            <div className="space-y-4">
+              <h2 className="text-2xl font-bold text-[#0a2540] text-center">Pay with Tokens</h2>
+              {tokenPayError && (
+                <p className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-700">{tokenPayError}</p>
+              )}
+              <label className="block text-sm font-semibold text-slate-800">
+                Token ID
+                <input
+                  value={tokenInput}
+                  onChange={(e) => { setTokenInput(e.target.value.toUpperCase()); setTokenPayError('') }}
+                  disabled={tokenChecking}
+                  className="mt-1.5 w-full border border-slate-300 rounded-xl px-4 py-3 text-sm font-mono uppercase"
+                />
+              </label>
+              {tokenPaying && <p className="text-sm text-emerald-700">Token ID validated. Sending request...</p>}
+              <button
+                type="button"
+                onClick={handlePayWithTokens}
+                disabled={tokenChecking || tokenPaying}
+                className="w-full rounded-xl bg-[#0a2540] text-white font-semibold py-3.5 disabled:opacity-50"
+              >
+                {tokenPaying ? 'Sending...' : tokenChecking ? 'Validating...' : `Pay ${TOKEN_REPRINT_COST} Tokens`}
+              </button>
+            </div>
+          ) : (
+            <div className="text-center space-y-3">
+              <CheckCircle className="w-10 h-10 text-emerald-600 mx-auto" />
+              <h3 className="text-lg font-bold text-slate-900">Request Sent</h3>
+              <p className="text-sm text-slate-600">Your certificate will be sent to {tokenPaySuccess.whatsapp}.</p>
+              <button type="button" onClick={() => setTokenPayOpen(false)} className="w-full rounded-xl bg-[#0a2540] text-white font-semibold py-3.5">
+                Done
+              </button>
+            </div>
+          )}
+        </ModalOverlay>
+      )}
+
+      <PaymentStatusModal
+        flow={reprintFlow}
+        amount={REPRINT_FEE}
+        elapsedSeconds={Math.floor(reprintPollCount * 2.5)}
+        success={reprintSuccess}
+        error={reprintOnlyError || reprintError}
+        onDone={resetReprintForm}
+        onRetry={handlePaymentRetry}
+        onCheckAgain={handleCheckAgain}
+        onClose={handlePaymentRetry}
+      />
     </div>
-  );
+  )
+}
+
+// --- Helper Components (Placeholder for existing ModalOverlay) ---
+function ModalOverlay({ children, onClose, size = 'default' }: { children: React.ReactNode, onClose: () => void, size?: 'default' | 'large' }) {
+  return (
+    <div className="fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto" onClick={onClose}>
+      <div
+        className={`bg-white rounded-[2rem] shadow-2xl w-full relative my-auto ${size === 'large' ? 'max-w-lg' : 'max-w-md'}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="p-6 sm:p-8">
+          {children}
+        </div>
+        <button
+          onClick={onClose}
+          className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+    </div>
+  )
 }
