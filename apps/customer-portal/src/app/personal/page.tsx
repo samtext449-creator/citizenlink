@@ -1,1478 +1,912 @@
-import type { Metadata } from "next";
-import { Figtree, Inter, JetBrains_Mono } from "next/font/google";
+"use client";
 
-const figtree = Figtree({ subsets: ["latin"], variable: "--font-figtree" });
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono" });
+import { Inter } from "next/font/google";
+import { useEffect, useRef, useState } from "react";
+import Footer from "../../components/Footer";
+import Header from "../../components/Header";
 
-export const metadata: Metadata = {
-  title: "Taxflow – KRA tax tools and automation",
-};
+const inter = Inter({ subsets: ["latin"] });
 
-// icon, title, description, free
-const tools = [
-  ["s-find", "Find My KRA PIN", "Retrieve your KRA PIN instantly", true],
-  ["s-shield", "Verify KRA PIN", "Confirm a KRA PIN is valid", false],
-  [
-    "s-list",
-    "Check My Obligations",
-    "View all your active tax obligations",
-    false,
-  ],
-  [
-    "s-award",
-    "Verify KRA Certificates and Licenses",
-    "Verify fake TCC and eTIMS invoice",
-    false,
-  ],
-  [
-    "s-exempt",
-    "Tax Exemption Status",
-    "Check if you are exempted from income tax",
-    false,
-  ],
-  [
-    "s-loc",
-    "My Tax Station Office",
-    "Find your assigned KRA tax station",
-    false,
-  ],
-  [
-    "s-cert",
-    "Request KRA PIN Certificate",
-    "Request and download your certificate",
-    false,
-  ],
-] as const;
-
-const soon = [
-  "Check My Tax Compliance",
-  "Nil Tax Automation",
-  "Landlord Tax Management",
-  "Verify Supplier",
+const community = [
+  "IMARA CREDIT",
+  "XECO DEVELOPERS",
+  "AZAM TECHNOLOGY",
+  "CYBER WORLD",
+  "SPEEDMAX SYSTEMS",
+  "KIMSHOW MEDICAL",
+  "MIMWA SECURITY",
+  "MINGU & ADVOCATES",
+  "KIDO ACCOUNTING AGENCY",
+  "XECO GROUP",
 ];
 
-const sales = [
-  ["Sale 1041", "KES 2,350"],
-  ["Sale 1042", "KES 780"],
-  ["Sale 1043", "KES 5,120"],
-  ["Sale 1044", "KES 1,200"],
+type Tool = {
+  title: string;
+  text: string;
+  action: string;
+  icon: string;
+  free?: boolean;
+  featured?: boolean;
+};
+
+const toolGroups: { heading: string; tools: Tool[] }[] = [
+  {
+    heading: "KRA PIN",
+    tools: [
+      { title: "Find my KRA PIN", text: "Get your PIN using your ID or taxpayer details.", action: "Find PIN", icon: "M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5", free: true, featured: true },
+      { title: "Verify a KRA PIN", text: "Check that a PIN is registered, valid and active.", action: "Verify PIN", icon: "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4" },
+      { title: "Get a PIN certificate", text: "Request and download a PDF copy.", action: "Request certificate", icon: "M12 3v12M7 10l5 5 5-5M4 20h16" },
+    ],
+  },
+  {
+    heading: "Compliance checks",
+    tools: [
+      { title: "My tax obligations", text: "See what is active on a PIN, such as VAT or turnover tax.", action: "Check obligations", icon: "M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1" },
+      { title: "Verify certificates and invoices", text: "Spot fake Tax Compliance Certificates and eTIMS invoices.", action: "Verify document", icon: "M7 3h7l4 4v14H7zM14 3v4h4M10 14l2 2 3-4" },
+      { title: "Tax exemption status", text: "Check if an organisation is exempt from income tax.", action: "Check exemption", icon: "M12 3a9 9 0 100 18 9 9 0 000-18zM8 12l3 3 5-6" },
+    ],
+  },
+  {
+    heading: "Filing and records",
+    tools: [
+      { title: "File my returns", text: "File your nil, VAT, turnover or income tax return.", action: "File return", icon: "M7 3h7l4 4v14H7zM14 3v4h4M12 18v-7M9 14l3-3 3 3" },
+      { title: "My last filing year", text: "See the latest return period on record.", action: "Check filing year", icon: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5" },
+      { title: "My tax station", text: "Find your assigned KRA station and service office.", action: "Find station", icon: "M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 7a2 2 0 100 4 2 2 0 000-4z" },
+    ],
+  },
 ];
 
 const steps = [
-  "Sales records validated",
-  "Tax calculated: KES 6,000",
-  "Return prepared",
-  "Return filed with KRA",
-  "PRN generated",
-  "Taxpayer notified",
+  ["Describe it", "Write the outcome in plain English. Solora AI drafts the steps."],
+  ["Review and verify", "Check each step, then verify PINs and obligations at the source."],
+  ["Run and keep the record", "It runs on schedule and logs every step for you or your accountant."],
+];
+
+// Check these against KRA before each filing season.
+const taxDates = [
+  ["9th of every month", "PAYE", "For the previous month's payroll."],
+  ["20th of every month", "Turnover tax and VAT", "File and pay for the previous month."],
+  ["30 April 2027", "Individual income tax return", "For 2026, including nil returns."],
+];
+
+// Keep only what the product really does.
+const safeguards = [
+  ["Taxpayer verification", "The KRA PIN, name and tax obligation are checked before a return is filed.", "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4"],
+  ["Owner permission", "A PIN is linked only with the permission of the person it belongs to.", "M9 11a4 4 0 100-8 4 4 0 000 8zM2 21a7 7 0 0114 0M16 11l2 2 4-4"],
+  ["Approval rules", "Review each return yourself, or set a rule to approve routine filings.", "M9 11l3 3 8-8M20 12v8H4V4h11"],
+  ["Activity records", "Each step of a run is logged, so you or your accountant can look back.", "M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"],
+  ["Filing receipts", "Keep your acknowledgement receipts and PRNs together in one account.", "M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"],
+  ["Clear status", "See whether a return was filed, held or needs your attention.", "M12 3a9 9 0 100 18 9 9 0 000-18zM12 8v5M12 16h.01"],
 ];
 
 const css = `
-:where(.tf) { line-height: normal; }
-:where(.tf) svg { display: inline; vertical-align: baseline; }
-body{margin:0}
-a{text-decoration:none;color:inherit}
-.w{max-width:1240px;margin:0 auto;padding:0 32px;box-sizing:border-box}
-.hd{font-family:var(--font-figtree),sans-serif;font-weight:400;letter-spacing:-.025em;color:#0f1b33}
-.mono{font:500 11.5px/1.3 var(--font-mono),monospace;letter-spacing:.08em;text-transform:uppercase}
-.btn{display:inline-block;font-family:var(--font-figtree),sans-serif;font-weight:600;font-size:15px;padding:14px 24px;border-radius:10px}
-.ink{background:#0f1b33;color:#fff}
-.h2{margin:0;font-size:46px;line-height:1.08}
-.p{margin:0;font-size:17px;line-height:1.65;color:#4b5873}
-.tk{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#dcf5e6;color:#16a34a;align-items:center;justify-content:center;font-size:13px;margin-right:9px}
-.pill{display:inline-block;padding:5px 9px;border-radius:999px;font:500 11px var(--font-mono),monospace;letter-spacing:.05em;text-transform:uppercase}
-.top{display:flex;justify-content:space-between;align-items:center}
-.ci{flex:none;width:52px;height:52px;display:block}
-.card{background:#fff;border:1px solid #e4e9f2;border-radius:20px;overflow:hidden}
-.vis{height:230px;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}
-.mini{width:100%;background:#fff;border-radius:14px;padding:16px;box-shadow:0 8px 24px -8px rgba(15,27,51,.18);font-size:14px;box-sizing:border-box}
-.sv{display:flex;flex-direction:column;gap:12px;padding:24px;border:1px solid #e4e9f2;border-radius:20px;background:#fff}
-.sv h3{margin:0;font:600 18px var(--font-figtree),sans-serif;color:#0f1b33}
-.sv p{margin:0;font-size:14.5px;line-height:1.55;color:#4b5873}
-.sn{border:1.5px dashed #c9d2e3;border-radius:16px;padding:18px 20px}
-.sn div{font:600 16px var(--font-figtree),sans-serif;margin-top:10px;color:#33415c}
-.ql{padding:18px 0;border-top:1px solid #e4e9f2;display:flex;justify-content:space-between;gap:12px}
-.ql b{font:600 16px var(--font-figtree),sans-serif}.ql span span{font-size:14px;color:#5b6a86}.ql a{font-weight:500;white-space:nowrap}
-.ft a{display:block;margin-top:12px;color:#4b5873;font-size:15px}
-@media (max-width:900px){.navl,.rl{display:none!important}.h1{font-size:42px!important}.h2{font-size:32px}.c3,.c4,.c5,.c2{grid-template-columns:1fr!important}}
-.cs{display:grid;grid-template-columns:216px 1fr;background:#fff;border:1px solid #dfe3ea;border-radius:14px;box-shadow:0 30px 70px -30px rgba(15,27,51,.25);overflow:hidden;text-align:left}
-.sb{background:#fafbfc;border-right:1px solid #e6e9ef;padding:18px 12px;display:flex;flex-direction:column;gap:2px}
-.sbn{display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:8px;font-size:14px;color:#46525f}
-.sbn.on{background:#eceff4;color:#0f1b33;font-weight:500}
-.sbn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.bar{height:56px;border-bottom:1px solid #e6e9ef;display:flex;align-items:center;justify-content:space-between;padding:0 28px;font-size:14px;color:#5b6a86}
-.srch{border:1px solid #dfe3ea;border-radius:8px;padding:8px 14px;width:220px;color:#8a96ad;font-size:14px}
-.tb{display:grid;grid-template-columns:2.1fr 1.5fr 1fr 84px;gap:16px;align-items:center;padding:0 16px;font-size:14px}
-.tb.h{height:38px;color:#5b6a86;border-top:1px solid #e6e9ef;border-bottom:1px solid #e6e9ef;background:#fafbfc}
-.tb.r{height:56px;border-bottom:1px solid #eef1f5}
-.tb.r.sel{background:#f4f7fc;box-shadow:inset 3px 0 0 #0f1b33}
-.tb b{font-weight:500;color:#0f1b33}
-.tb span.g{color:#5b6a86}
-.ds{border-left:1px solid #e6e9ef;padding:24px;background:#fff}
-.tm{list-style:none;margin:18px 0 0;padding:0}
-.tm li{position:relative;padding:0 0 18px 30px;display:flex;justify-content:space-between;gap:10px;font-size:14px}
-.tm li:before{content:"";position:absolute;left:9px;top:22px;bottom:2px;width:1px;background:#dfe3ea}
-.tm li:last-child:before{display:none}
-.tm i{position:absolute;left:0;top:0;width:19px;height:19px;border-radius:50%;background:#e1f6e8;color:#0f6b3a;font-style:normal;font-size:11px;display:flex;align-items:center;justify-content:center}
-.tm i.sk{background:#eef1f6;color:#5b6a86}
-.tm span{color:#5b6a86;font:500 11.5px var(--font-mono),monospace;white-space:nowrap}
-@media (max-width:900px){.cs{grid-template-columns:1fr}.sb{display:none}.mn{grid-template-columns:1fr!important}.tb{grid-template-columns:1.6fr 1fr}.tb>:nth-child(2),.tb>:nth-child(3){display:none}.srch{display:none}.ds{border-left:0;border-top:1px solid #e6e9ef}}
-@keyframes e1{0%,29%{opacity:0;transform:translateY(8px)}31%,100%{opacity:1;transform:none}}@keyframes e2{0%,32%{opacity:0;transform:translateY(8px)}34%,100%{opacity:1;transform:none}}@keyframes e3{0%,35%{opacity:0;transform:translateY(8px)}37%,100%{opacity:1;transform:none}}@keyframes e4{0%,38%{opacity:0;transform:translateY(8px)}40%,100%{opacity:1;transform:none}}@keyframes e5{0%,41%{opacity:0;transform:translateY(8px)}43%,100%{opacity:1;transform:none}}@keyframes e6{0%,52%{opacity:0;transform:translateY(8px)}54%,100%{opacity:1;transform:none}}@keyframes e7{0%,54%{opacity:0;transform:translateY(8px)}56%,100%{opacity:1;transform:none}}@keyframes e8{0%,56%{opacity:0;transform:translateY(8px)}58%,100%{opacity:1;transform:none}}@keyframes e9{0%,76%{opacity:0;transform:translateY(8px)}78%,100%{opacity:1;transform:none}}@keyframes e10{0%,80%{opacity:0;transform:translateY(8px)}82%,100%{opacity:1;transform:none}}@keyframes e11{0%,84%{opacity:0;transform:translateY(8px)}86%,100%{opacity:1;transform:none}}@keyframes e12{0%,88%{opacity:0;transform:translateY(8px)}90%,100%{opacity:1;transform:none}}@keyframes e13{0%,92%{opacity:0;transform:translateY(8px)}94%,100%{opacity:1;transform:none}}@keyframes e14{0%,94%{opacity:0;transform:translateY(8px)}96%,100%{opacity:1;transform:none}}@keyframes e15{0%,72%{opacity:0;transform:translateY(8px)}75%,100%{opacity:1;transform:none}}@keyframes e16{0%,18%{opacity:0;transform:translateY(8px)}20%,100%{opacity:1;transform:none}}.e{opacity:0;animation:26s infinite}.e1{animation-name:e1}.e2{animation-name:e2}.e3{animation-name:e3}.e4{animation-name:e4}.e5{animation-name:e5}.e6{animation-name:e6}.e7{animation-name:e7}.e8{animation-name:e8}.e9{animation-name:e9}.e10{animation-name:e10}.e11{animation-name:e11}.e12{animation-name:e12}.e13{animation-name:e13}.e14{animation-name:e14}.e15{animation-name:e15}.e16{animation-name:e16}@keyframes sc1{0%,25%{opacity:1}27%,100%{opacity:0}}.s1{animation:sc1 26s infinite}@keyframes t1{0%,25%{color:#0f1b33;box-shadow:inset 0 -2px #0f1b33}27%,100%{color:#8a96ad;box-shadow:inset 0 -2px transparent}}.t1{animation:t1 26s infinite}@keyframes sc2{0%,25%{opacity:0}27%,49%{opacity:1}51%,100%{opacity:0}}.s2{animation:sc2 26s infinite}@keyframes t2{0%,25%{color:#8a96ad;box-shadow:inset 0 -2px transparent}27%,49%{color:#0f1b33;box-shadow:inset 0 -2px #0f1b33}51%,100%{color:#8a96ad;box-shadow:inset 0 -2px transparent}}.t2{animation:t2 26s infinite}@keyframes sc3{0%,49%{opacity:0}51%,69%{opacity:1}71%,100%{opacity:0}}.s3{animation:sc3 26s infinite}@keyframes t3{0%,49%{color:#8a96ad;box-shadow:inset 0 -2px transparent}51%,69%{color:#0f1b33;box-shadow:inset 0 -2px #0f1b33}71%,100%{color:#8a96ad;box-shadow:inset 0 -2px transparent}}.t3{animation:t3 26s infinite}@keyframes sc4{0%,69%{opacity:0}71%,97%{opacity:1}99%,100%{opacity:0}}.s4{animation:sc4 26s infinite}@keyframes t4{0%,69%{color:#8a96ad;box-shadow:inset 0 -2px transparent}71%,97%{color:#0f1b33;box-shadow:inset 0 -2px #0f1b33}99%,100%{color:#8a96ad;box-shadow:inset 0 -2px transparent}}.t4{animation:t4 26s infinite}@keyframes ty{0%,3%{width:0}15%,100%{width:100%}}
-@keyframes bl{0%,100%{border-right-color:#0f1b33}50%{border-right-color:transparent}}
-@keyframes dr{0%,44%{opacity:1}46%,100%{opacity:0}}@keyframes rd{0%,44%{opacity:0}46%,100%{opacity:1}}
-@keyframes ru{0%,93%{opacity:1}95%,100%{opacity:0}}@keyframes dn{0%,93%{opacity:0}95%,100%{opacity:1}}
-@keyframes cb{0%,65%{opacity:1}67%,100%{opacity:0}}@keyframes cf{0%,65%{opacity:0}67%,100%{opacity:1}}
-@keyframes tg{0%,60%{background:#cdd5e2}62%,100%{background:#0f1b33}}@keyframes kn{0%,60%{left:2px}62%,100%{left:22px}}
-@keyframes pb{0%,76%{width:0}94%,100%{width:100%}}
-@keyframes nr{0%,72%{background:#eaf1ff}85%,100%{background:#f4f7fc}}
-@keyframes t1w{from{width:0}to{width:100%}}@keyframes t2w{from{width:0;border-right-color:#0f1b33}to{width:100%;border-right-color:#0f1b33}}
-@keyframes hide{to{border-right-color:transparent}}@keyframes fi{to{opacity:1}}
-.tp{position:relative;display:inline-block}.gh{visibility:hidden;white-space:nowrap}
-.ov{position:absolute;left:0;top:0;height:100%;overflow:hidden;white-space:nowrap;width:0;border-right:3px solid #0f1b33}
-.ty1{animation:t1w 1.5s steps(27) .4s forwards,hide .01s 1.95s forwards}
-.ty2{border-right-color:transparent;animation:t2w 1.1s steps(18) 2s forwards,bl .9s step-end 3.1s infinite}
-.fi{opacity:0;animation:fi .8s 2.8s forwards}
-.stage{position:relative;height:520px}
-.sc{position:absolute;left:0;right:0;top:0;bottom:0;padding:28px;box-sizing:border-box;opacity:0}
-.sub{font-size:14px;color:#5b6a86;margin-top:4px}
-.comp{margin-top:26px;border:1px solid #dfe3ea;border-radius:14px;padding:22px 24px;background:#fff;box-shadow:0 1px 2px rgba(15,27,51,.04)}
-.pr{margin-top:16px;font-size:20px;min-height:32px;color:#0f1b33}
-.pr .ov{border-right-width:2px;animation:ty 26s steps(67) infinite,bl .9s step-end infinite}
-.cp{display:inline-block;border:1px solid #dfe3ea;border-radius:999px;padding:7px 13px;font-size:13px;color:#4b5873;margin:0 8px 8px 0}
-.rw{display:flex;align-items:center;gap:14px;border:1px solid #e2e6ee;border-radius:12px;padding:11px 16px;margin-bottom:10px;background:#fff}
-.rw .tl{flex:none;width:40px;height:40px;border-radius:10px;background:#eef1f6;display:flex;align-items:center;justify-content:center;color:#0f1b33}
-.rw svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.rw b{font-weight:500;font-size:15px}.rw small{display:block;font-size:13px;color:#5b6a86;margin-top:2px}.rw .mono{margin-left:auto;color:#8a96ad;font-size:10.5px}
-.fld{margin-bottom:16px}.fld label{display:block;font:500 11.5px var(--font-mono),monospace;letter-spacing:.06em;text-transform:uppercase;color:#5b6a86;margin-bottom:8px}
-.fld div{border:1px solid #cdd5e0;border-radius:10px;padding:12px 14px;font-size:15px;background:#fff}
-.tgl{position:relative;width:44px;height:24px;border-radius:12px;background:#cdd5e2;animation:tg 26s infinite}
-.tgl i{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;animation:kn 26s infinite;box-shadow:0 1px 2px rgba(0,0,0,.25)}
-.tab{padding:0 12px;line-height:56px;font-size:13px;color:#8a96ad}
-.pbt{height:3px;border-radius:2px;background:#e4e8f0;margin-top:14px}.pbf{height:3px;border-radius:2px;background:#0f1b33;width:0;animation:pb 26s infinite}
-.x{position:absolute;left:0;top:0;display:flex;align-items:center;gap:8px;white-space:nowrap}
-@media (prefers-reduced-motion:reduce){.ov{width:100%!important;animation:none!important;border-right-color:transparent!important}.fi{opacity:1;animation:none}.sc{animation:none;opacity:0}.s4{opacity:1}.e{opacity:1;animation:none;transform:none}.ru,.dr{opacity:0;animation:none}.dn,.rd{opacity:1;animation:none}.pbf{animation:none;width:100%}.tgl,.tgl i{animation:none}}
-.hx{padding-top:104px}
-.hx h1{margin:0;font-weight:500;font-size:76px;line-height:1.02;letter-spacing:-.035em}
-.hx h1 .hx-line{display:block}
-.hx h1 .gh,.hx h1 .ov{padding-right:.06em}
-.hx h1 .l2{color:#8791a5}
-.hx h1 .tp{padding-bottom:.14em;margin-bottom:-.14em}
-.l1 .ov{animation:t1w 1.3s steps(18) .3s forwards,hide .01s 1.6s forwards}
-.l2 .ov{border-right-color:transparent;animation:t2w 1.3s steps(18) 1.7s forwards,bl .9s step-end 3s infinite}
-.hx-row{display:flex;flex-wrap:wrap;gap:24px;justify-content:space-between;align-items:center;margin-top:36px}
-.hx-row p{margin:0;font-size:19px;color:#4b5873}
-.hx-cta{display:flex;flex-wrap:wrap;gap:12px}
-.btn{border-radius:6px}
-.hx-ghost{border:1px solid #d5dbe6}
-.cs{border-radius:8px;box-shadow:none}
-.hx-sec{padding-top:112px;scroll-margin-top:72px}
-.hx-sec h2{margin-bottom:32px}
-.hx-tools{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#e4e8f0;border:1px solid #e4e8f0;border-radius:8px;overflow:hidden}
-.hx-tools>*{display:flex;flex-direction:column;background:#fff;padding:24px}
-.hx-tools>a:hover{background:#f7f9fd}
-.hx-tools>a:focus-visible{outline-offset:-3px}
-.hx-tools svg{width:36px;height:36px}
-.hx-tools .pill{background:#e0f2fe;color:#0369a1}
-.hx-tools b{margin-top:20px;font:600 16px var(--font-figtree),sans-serif}
-.hx-tools small{margin-top:6px;font-size:14px;line-height:1.5;color:#5b6a86}
-.hx-tools>div{background:#fafbfc}
-.hx-tools>div b{margin-top:0}
-@media (max-width:900px){.hx-tools{grid-template-columns:1fr 1fr}}
-@media (max-width:600px){.hx{padding-top:56px}.hx-tools{grid-template-columns:1fr}}
-.tot-lead{max-width:640px;margin:-16px 0 32px}
-.tot{max-width:1176px;margin:0 auto}
-.tot .a{opacity:0;animation:16s infinite}
-@keyframes a1{0%,4%{opacity:0;transform:translateY(6px)}7%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a1{animation-name:a1}@keyframes a2{0%,10%{opacity:0;transform:translateY(6px)}13%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a2{animation-name:a2}@keyframes a3{0%,16%{opacity:0;transform:translateY(6px)}19%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a3{animation-name:a3}@keyframes a4{0%,22%{opacity:0;transform:translateY(6px)}25%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a4{animation-name:a4}@keyframes a5{0%,28%{opacity:0;transform:translateY(6px)}31%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a5{animation-name:a5}@keyframes a6{0%,36%{opacity:0;transform:translateY(6px)}39%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a6{animation-name:a6}@keyframes a7{0%,44%{opacity:0;transform:translateY(6px)}47%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a7{animation-name:a7}@keyframes a8{0%,52%{opacity:0;transform:translateY(6px)}55%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a8{animation-name:a8}@keyframes a9{0%,60%{opacity:0;transform:translateY(6px)}63%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a9{animation-name:a9}@keyframes a10{0%,68%{opacity:0;transform:translateY(6px)}71%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a10{animation-name:a10}@keyframes a11{0%,75%{opacity:0;transform:translateY(6px)}78%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a11{animation-name:a11}@keyframes a12{0%,81%{opacity:0;transform:translateY(8px)}84%,96%{opacity:1;transform:none}100%{opacity:0}}.tot .a12{animation-name:a12}
-@keyframes totbar{0%,34%{width:0}76%,96%{width:100%}100%{width:0}}
-@keyframes totrun{0%,76%{opacity:1}78%,98%{opacity:0}100%{opacity:1}}
-@keyframes totdone{0%,76%{opacity:0}78%,98%{opacity:1}100%{opacity:0}}
-.tot-logo{font-size:20px;font-weight:600;padding:2px 12px 16px}.tot-logo span{color:#1f4fd8}
-.tot .bar b{color:#0f1b33;font-weight:500}
-.tot-live{display:flex;align-items:center;gap:8px;color:#0f6b3a;font-size:13px}.tot-live:before{content:"";width:8px;height:8px;border-radius:50%;background:#22c55e}
-.tot-main{display:grid;grid-template-columns:1.5fr 1fr}
-.tot-main>div{min-width:0}
-.tot-head{padding:22px 16px 16px}.tot-head b{display:block;font-size:22px}.tot-head small{display:block;margin-top:4px;font-size:14px;color:#5b6a86}
-.tot-r{display:grid;grid-template-columns:1fr 1fr 70px;gap:12px;align-items:center;height:48px;padding:0 16px;border-bottom:1px solid #eef1f5;font-size:14px}
-.tot-r.h{height:36px;border-top:1px solid #e6e9ef;background:#fafbfc;color:#5b6a86;font-size:11px}
-.tot-r .pill{justify-self:start;background:#e1f6e8;color:#0f6b3a}
-.tot-r.sum{background:#f4f7fc;font-weight:600}
-.tot-note{margin:16px;border:1px solid #bfe8cf;background:#f3fcf6;border-radius:8px;padding:14px 16px;font-size:14px}
-.tot-note p{margin:4px 0 0;color:#4b5873}
-.tot .ds b.hd{font-size:18px;font-weight:500}
-.tot-state{position:relative;width:96px;height:22px}
-.tot-state .pill{position:absolute;right:0;top:0}
-.tot-state .run{background:#fdf1d8;color:#8a5a00;animation:totrun 16s infinite}
-.tot-state .done{background:#e1f6e8;color:#0f6b3a;opacity:0;animation:totdone 16s infinite}
-.tot-bar{height:3px;background:#0f1b33;width:0;animation:totbar 16s infinite}
-.tot-foot{margin:12px 0 0;font-size:13px;color:#5b6a86}
-@media (max-width:900px){.tot .ds{border-left:0;border-top:1px solid #e6e9ef}}
-@media (prefers-reduced-motion:reduce){.tot .a{opacity:1;animation:none}.tot-state .run{display:none}.tot-state .done{opacity:1;animation:none}.tot-bar{animation:none;width:100%}}
-html{scroll-behavior:smooth}
-.navl a,.ft a{transition:color .15s}.navl a:hover,.ft a:hover{color:#1f4fd8}
-.btn{transition:background-color .15s,border-color .15s}.btn.ink:hover{background:#22345c}.hx-ghost:hover{border-color:#0f1b33}
-a:focus-visible{outline:2px solid #1f4fd8;outline-offset:2px}
-.w>*,.c2>*,.c3>*,.c4>*,.cs>*,.hx-grid>*{min-width:0}
-@media (max-width:600px){.w{padding:0 20px}.bar{padding:0 12px}.bar>span:first-child{display:none}.tab{padding:0 8px;font-size:12px}.stage{height:640px}.sc{padding:18px;overflow:hidden}.sc.s3>div:last-child{grid-template-columns:1fr!important}.sc.s3>div:last-child>div:last-child{display:none}.pr .gh,.pr .ov{white-space:normal}.pr .ov{animation:none;width:100%;border:0}.tb{padding:0 12px}.btn{padding:12px 18px}}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-@media (max-width:600px){.w.hx{padding-top:48px}.hx h1{font-size:min(46px,10.4vw)}}
+html{scroll-behavior:smooth}body{margin:0}
+.tf{color:#111114;background:#fff;line-height:1.5}
+.tf *{box-sizing:border-box}
+.tf a{color:inherit;text-decoration:none}
+.tf a:focus-visible{outline:2px solid #71717a;outline-offset:2px}
+.w{max-width:1200px;margin:0 auto;padding:0 24px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.between{justify-content:space-between}
+.btn{display:inline-block;padding:11px 18px;border:1px solid transparent;border-radius:4px;font-size:14px;font-weight:500;white-space:nowrap}
+.dark{background:#111114}.tf a.dark{color:#fff}
+.line{border-color:#111114}
+h1,h2,h3{margin:0;font-weight:500;letter-spacing:-.035em;line-height:1.08}
+h2{font-size:clamp(28px,3.4vw,36px);line-height:1.2;letter-spacing:-.025em;margin-bottom:28px;text-wrap:balance}
+h3{font-size:18px;font-weight:600;line-height:1.35;letter-spacing:-.01em}
+.tf p,.tf li{font-size:16px;line-height:1.65}
+.muted{color:#62626a}
+.sec-sub{max-width:720px;margin:-14px 0 32px}
+.hero{position:relative;isolation:isolate;padding-top:80px}
+.hero::before{content:"";position:absolute;inset:0 0 -40px;z-index:-1;background-image:linear-gradient(#edf0f6 1px,transparent 1px),linear-gradient(90deg,#edf0f6 1px,transparent 1px);background-size:32px 32px;-webkit-mask-image:radial-gradient(60% 80% at 70% 60%,#000,transparent);mask-image:radial-gradient(60% 80% at 70% 60%,#000,transparent)}
+.hero h1{max-width:960px;font-size:clamp(34px,4.6vw,56px);line-height:1.12;letter-spacing:-.035em;text-wrap:balance}
+.tf .hero>div>p{font-size:18px;margin:20px 0 28px}
+.comm{margin-top:44px;margin-bottom:12px;padding:14px 0;display:flex;align-items:center;gap:36px;font-size:14px;overflow:hidden}
+.comm-label{flex:none;color:#111114;font-weight:400;letter-spacing:.03em;white-space:nowrap}
+.comm-track-wrap{flex:1;min-width:0;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.comm-track{display:flex;width:max-content;animation:tf-marquee 28s linear infinite}
+.comm-track:hover{animation-play-state:paused}
+.comm-group{display:flex;align-items:center;gap:48px;padding-right:48px}
+.comm-item{font-size:15px;font-weight:600;letter-spacing:.02em;color:#333339;white-space:nowrap}
+@keyframes tf-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media(prefers-reduced-motion:reduce){.comm-track{animation:none}}
+.tag{font-size:12px;padding:3px 8px;border-radius:4px;background:#efeff1;color:#333339}
+.sec{padding-top:96px;scroll-margin-top:68px}
+.groups{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:start}
+.group{display:flex;flex-direction:column;gap:10px}
+.group h3{font-size:15px;font-weight:600;margin-bottom:4px}
+.tool{display:flex;gap:14px;padding:18px;border:1px solid #e6e6ea;border-radius:6px;transition:border-color .18s ease,background .18s ease}
+.tool:hover{border-color:#5b35e8;background:#faf9ff}
+.tool svg{flex:none;width:22px;height:22px;margin-top:1px;fill:none;stroke:#5b35e8;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tool-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.tool-title{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;font-size:16px;font-weight:600;line-height:1.35}
+.tool-text{font-size:14px;color:#62626a}
+.tool-action{margin-top:4px;font-size:14px;font-weight:600;color:#5b35e8}
+.free{font-size:12px;font-weight:500;padding:2px 8px;border-radius:4px;background:#dcfce7;color:#166534}
+.tool.featured{background:#111114;border-color:#111114;color:#fff}
+.tool.featured .tool-text{color:#c9c9d1}
+.tool.featured svg{stroke:#b7a6ff}
+.tool.featured .tool-action{align-self:flex-start;background:#fff;color:#111114;padding:9px 14px;border-radius:4px;margin-top:8px}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:32px}
+.three>div{border-top:1px solid #111114;padding-top:20px}
+.safe,.how{display:grid;grid-template-columns:repeat(3,1fr);gap:48px 56px}
+.safe svg{width:24px;height:24px;margin-bottom:18px;fill:none;stroke:#5b35e8;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.safe p,.how p{margin:8px 0 0}
+.num{display:grid;place-items:center;width:32px;height:32px;margin-bottom:16px;background:#6d4aff;color:#fff;font-weight:600}
+
+.mock{margin-top:24px;border:1px solid #e6e6ea;padding:10px;min-height:262px;font-size:14px}
+.opt{display:flex;justify-content:space-between;padding:13px 12px}.opt.sel{background:#eeeaff}
+.field{display:grid;grid-template-columns:90px 1fr;align-items:center;gap:10px;padding:10px 6px}
+.field span{text-align:right;color:#77738c}.field code{padding:9px 12px;border:1px solid #e6e6ea;font-size:13px}
+.done-row{display:flex;gap:12px;padding:12px 6px;border-bottom:1px solid #e6e6ea}.done-row:last-child{border:0}
+.done-row i{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#15803d;color:#fff;font-style:normal;font-size:12px}
+.done-row small{display:block;color:#77738c}
+html[data-theme="dark"] .tf .mock,html[data-theme="dark"] .tf .field code,html[data-theme="dark"] .tf .done-row{border-color:#2c2c33}
+html[data-theme="dark"] .tf .opt.sel{background:#211c42}
+@media(max-width:900px){.safe,.how{grid-template-columns:1fr;gap:36px}}
+.date{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:16px;padding:18px 0;border-top:1px solid #e6e6ea}
+.date:last-of-type{border-bottom:1px solid #e6e6ea}
+html[data-theme="dark"] .tf .date{border-color:#2c2c33}
+@media(max-width:900px){}
+@media(max-width:560px){.date{grid-template-columns:1fr}.date{gap:4px}}
+.cta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px 40px;margin-top:64px;padding:44px 48px;border-radius:12px;background:linear-gradient(120deg,#15122b 0%,#27184f 55%,#4b2fd1 100%);color:#fff}
+.cta h2{max-width:620px;margin:0 0 10px}
+.tf .cta p{margin:0;color:#d6d1f0}
+.cta a.btn{background:#fff;color:#15122b;padding:13px 22px}
+.cta a.btn.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.45)}
+@media(max-width:560px){.cta{margin-top:48px;padding:28px 22px}}
+@media(max-width:900px){.three,.groups{grid-template-columns:1fr}.groups{gap:28px}.hero{padding-top:56px}.sec{padding-top:64px}}
+@media(max-width:560px){.tool{padding:14px}.comm{margin-top:32px;gap:18px}.comm-group{gap:32px;padding-right:32px}}
 `;
 
-export default function Page() {
+// node: [name, type]   log: one line per node, in run order
+const flows = [
+  {
+    tab: "Nil filing",
+    nodes: [["Schedule", "1st of month"], ["Verify PIN", "KRA check"], ["Obligations", "KRA check"], ["File nil return", "KRA iTax"], ["Receipt", "WhatsApp"], ["Record", "Audit log"]],
+    log: ["Schedule triggered", "PIN verified, status active", "No open obligations", "Nil return filed on iTax", "Receipt sent on WhatsApp", "Run saved to audit log"],
+  },
+  {
+    tab: "Turnover tax",
+    nodes: [["Sales", "Sales system"], ["Validate", "Sales records"], ["Calculate", "1.5% of sales"], ["File return", "KRA iTax"], ["PRN", "Payment number"], ["Notify", "Taxpayer"]],
+    log: ["December sales: KES 400,000", "Sales records validated", "Tax calculated: KES 6,000", "Return filed with KRA", "PRN generated, due 20 Jan 2027", "Taxpayer notified"],
+  },
+  {
+    tab: "Tax preparation",
+    nodes: [["Collect", "M-Pesa and sales"], ["Invoices", "eTIMS"], ["Categorise", "Income, expenses"], ["Calculate", "Tax due"], ["Review", "You or accountant"], ["Return", "Ready to file"]],
+    log: ["Transactions collected", "eTIMS invoices matched", "Income and expenses sorted", "Tax estimate calculated", "Sent for your review", "Return ready to file"],
+  },
+];
+
+const next = [
+  "Next run: 1st of next month",
+  "Next run: next month's sales",
+  "Next: review and file",
+];
+
+const icons: Record<string, string> = {
+  "Schedule": "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5",
+  "Verify PIN": "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4",
+  "Obligations": "M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1",
+  "File nil return": "M7 3h7l4 4v14H7zM14 3v4h4M10 14l2 2 3-4",
+  "Receipt": "M4 12l16-8-4 16-4-7z",
+  "Record": "M4 4h16v5H4zM5 9v11h14V9M10 13h4",
+  "Sales": "M3 4h2l2 11h11l2-8H6M9 20h.01M17 20h.01",
+  "Validate": "M12 3a9 9 0 100 18 9 9 0 000-18zM8 12l3 3 5-6",
+  "Calculate": "M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01",
+  "File return": "M7 3h7l4 4v14H7zM14 3v4h4M12 18v-7M9 14l3-3 3 3",
+  "PRN": "M9 4L7 20M17 4l-2 16M4 9h16M4 15h16",
+  "Notify": "M6 16V10a6 6 0 0112 0v6l2 2H4zM10 21h4",
+  "Collect": "M12 3v12M7 10l5 5 5-5M4 20h16",
+  "Invoices": "M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5",
+  "Categorise": "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  "Review": "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z",
+  "Return": "M7 3h7l4 4v14H7zM14 3v4h4M9 13h6M9 17h6",
+};
+
+const wfCss = `
+.wf{margin-top:48px;padding:18px;border-radius:6px;border:1px solid #d9d7e6;background:linear-gradient(180deg,#e4e2f0 0%,#cbc7ea 45%,#958bd6 78%,#56409f 100%)}
+.wf button{font:inherit;font-size:14px;font-weight:500;cursor:pointer;border:0;border-radius:4px;padding:10px 14px;background:transparent;color:#111114}
+.wf button[aria-pressed=true]{background:#fff;color:#111114}
+.wf-body{display:grid;grid-template-columns:2.2fr 1fr;gap:40px;margin-top:14px;align-items:stretch}
+.wf-nodes{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:74px;gap:24px;align-content:center}
+.wf-node{position:relative;background:#fff;border:1px solid #e2e5ea;box-shadow:0 6px 16px -6px rgba(30,20,70,.35);border-radius:6px;display:flex;align-items:center;gap:10px;padding:10px 12px;height:74px;font-size:13px;overflow:visible}
+.wf-node b{display:block;font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wf-node small{display:block;color:#62626a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wf-node svg{flex:none;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.wf-text{flex:1;min-width:0}.wf-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.wf-node:not(:nth-child(3n))::after{content:"";position:absolute;left:100%;top:50%;width:25px;border-top:1.5px solid #4c4866;transition:border-color .25s ease}
+.wf-node:nth-child(-n+3)::before{content:"";position:absolute;top:100%;left:50%;height:25px;border-left:1.5px solid #4c4866;transition:border-color .25s ease}
+.wf-node.link-on::after{border-top-color:#6d4aff}
+.wf-node.link-down::before{border-left-color:#6d4aff}
+.wf-node.on{border-color:#6d4aff;box-shadow:0 0 0 1px #6d4aff}
+.wf-s{flex:none;display:inline-block;font-size:11px;padding:2px 7px;border-radius:4px;background:#efeff1;white-space:nowrap}
+.on .wf-s{background:#dcfce7;color:#15803d}.done .wf-s{background:#dcfce7;color:#166534}
+.wf-log{display:flex;flex-direction:column;background:#0c0c0e;border:1px solid #33333a;color:#eee;border-radius:6px;overflow:hidden;height:212px;font:12.5px/1.65 ui-monospace,Menlo,Consolas,monospace}
+.wf-head{flex:none;display:flex;justify-content:space-between;gap:12px;padding:8px 14px;border-bottom:1px solid #2c2c30;color:#9a9aa2}
+.wf-head b{font-weight:600;color:#4ade80;white-space:nowrap}
+.wf-lines{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;justify-content:flex-start;padding:4px 14px 10px;scrollbar-width:thin;scrollbar-color:#3f3f46 transparent}
+.wf-lines p{flex:none;margin:3px 0 0;padding-left:4ch;text-indent:-4ch}
+.wf-lines p::before{content:"==> "}
+.wf-log .ok{color:#4ade80}
+.wf-log .pending{color:#71717a}
+@media(max-width:900px){.wf{padding:14px}.wf-body{grid-template-columns:1fr;gap:20px}}
+@media(max-width:560px){.wf-nodes{grid-template-columns:1fr 1fr;grid-auto-rows:74px}.wf-node::before,.wf-node::after{display:none}.wf-nodes{gap:10px}}
+`;
+
+function Workflows() {
+  const [[flow, step], set] = useState([0, 0]);
+  const logRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      if (step < 7) set([flow, 7]);
+      return;
+    }
+    const t = setTimeout(
+      () => set(step < 7 ? [flow, step + 1] : [(flow + 1) % flows.length, 0]),
+      1100,
+    );
+    return () => clearTimeout(t);
+  }, [flow, step]);
+
+  useEffect(() => {
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [flow, step]);
+
+  const { tab, nodes, log } = flows[flow];
+  const activeIdx = Math.min(step, nodes.length - 1);
+
   return (
-    <div
-      className={`tf ${figtree.variable} ${inter.variable} ${mono.variable}`}
-    >
-      <style dangerouslySetInnerHTML={{ __html: css }} />
-      <svg
-        width="0"
-        height="0"
-        style={{ position: "absolute" }}
-        aria-hidden="true"
-      >
-        <defs>
-          <symbol id="s-find" viewBox="-46 -46 92 92">
-            <circle r="46" fill="#0ea5e9" />
-            <circle
-              cx="-3"
-              cy="-3"
-              r="13"
-              fill="none"
-              stroke="#fff"
-              strokeWidth="5"
-            />
-            <path
-              d="M7 7L19 19"
-              stroke="#fff"
-              strokeWidth="5"
-              strokeLinecap="round"
-            />
-          </symbol>
-          <symbol id="s-shield" viewBox="-46 -46 92 92">
-            <circle r="46" fill="#7c4dff" />
-            <path
-              d="M0-21L17-13V3C17 13 9 20 0 24-9 20-17 13-17 3V-13Z"
-              fill="#fff"
-            />
-            <path
-              d="M-8 2L-2 8 9-6"
-              fill="none"
-              stroke="#7c4dff"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </symbol>
-          <symbol id="s-list" viewBox="-46 -46 92 92">
-            <circle r="46" fill="#16a34a" />
-            <rect x="-15" y="-20" width="30" height="40" rx="4" fill="#fff" />
-            <path
-              d="M-8-8H8M-8 0H8M-8 8H2"
-              stroke="#16a34a"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-            />
-          </symbol>
-          <symbol id="s-award" viewBox="-46 -46 92 92">
-            <circle r="46" fill="#e11d48" />
-            <circle cy="-6" r="13" fill="#fff" />
-            <path d="M-9 4L-13 22 0 15 13 22 9 4Z" fill="#fff" />
-          </symbol>
-          <symbol id="s-exempt" viewBox="-46 -46 92 92">
-            <circle r="46" fill="#f59e0b" />
-            <path
-              d="M0-21L17-13V3C17 13 9 20 0 24-9 20-17 13-17 3V-13Z"
-              fill="#fff"
-            />
-            <path
-              d="M-6 6L6-6M-5-5h1M5 5h1"
-              stroke="#f59e0b"
-              strokeWidth="4"
-              strokeLinecap="round"
-            />
-          </symbol>
-          <symbol id="s-loc" viewBox="-46 -46 92 92">
-            <circle r="46" fill="#0e9488" />
-            <path
-              d="M0 22S-15 8-15-4A15 15 0 0 1 15-4C15 8 0 22 0 22Z"
-              fill="#fff"
-            />
-            <circle cy="-4" r="5.5" fill="#0e9488" />
-          </symbol>
-          <symbol id="s-cert" viewBox="-46 -46 92 92">
-            <circle r="46" fill="#4f46e5" />
-            <path d="M-13-21H5L15-11V21H-13Z" fill="#fff" />
-            <path
-              d="M1 -2V12M-5 7L1 13L7 7"
-              fill="none"
-              stroke="#4f46e5"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </symbol>
-        </defs>
-      </svg>
-      <div
-        style={{
-          width: "100%",
-          background: "#fff",
-          fontFamily: "var(--font-inter),sans-serif",
-          color: "#0f1b33",
-        }}
-      >
-        {/* NAV */}
-        <div
-          style={{
-            position: "sticky",
-            top: "0",
-            zIndex: "5",
-            background: "rgba(255,255,255,.92)",
-            borderBottom: "1px solid #eef1f6",
-          }}
-        >
-          <div className="w top" style={{ height: "72px" }}>
-            <a href="#" className="hd" style={{ fontSize: "26px" }}>
-              Taxflow
-              <span style={{ color: "#1f4fd8" }}>.</span>
-            </a>
-            <nav
-              className="navl"
-              style={{
-                display: "flex",
-                gap: "30px",
-                fontSize: "15px",
-                color: "#33415c",
-                fontWeight: "500",
-              }}
-            >
-              <a href="#">Products</a>
-              <a href="#">Services</a>
-              <a href="#">Integrations</a>
-              <a href="#">eTIMS</a>
-              <a href="#">Resources</a>
-              <a href="#">Pricing</a>
-              <a href="#">Contact</a>
-            </nav>
-            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-              <a
-                href="#"
-                style={{
-                  fontSize: "15px",
-                  fontWeight: "500",
-                  color: "#33415c",
-                  marginRight: "8px",
-                }}
-              >
-                Log in
-              </a>
-              <a href="#" className="btn ink" style={{ padding: "11px 20px" }}>
-                Get started free
-              </a>
-            </div>
-          </div>
+    <div className="wf">
+      <style dangerouslySetInnerHTML={{ __html: wfCss }} />
+      <div className="row between">
+        <div className="row">
+          {flows.map((f, i) => (
+            <button key={f.tab} aria-pressed={i === flow} onClick={() => set([i, 0])}>
+              {f.tab}
+            </button>
+          ))}
         </div>
-        {/* HERO */}
-        <section className="w hx">
-          <h1 className="hd" aria-label="Automate your tax. Run your business.">
-            {["Automate your tax.", "Run your business."].map((line, i) => (
-              <span
-                key={line}
-                className={`hx-line l${i + 1}`}
-                aria-hidden="true"
-              >
-                <span className="tp">
-                  <span className="gh">{line}</span>
-                  <span className="ov">{line}</span>
-                </span>
-              </span>
-            ))}
-          </h1>
-          <div className="hx-row">
-            <p>
-              Taxflow files your KRA returns on schedule. Start with our free
-              tools.
-            </p>
-            <div className="hx-cta">
-              <a href="#" className="btn ink">
-                Find my KRA PIN <span aria-hidden="true">→</span>
-              </a>
-              <a href="#tools" className="btn hx-ghost">
-                See all tools
-              </a>
-            </div>
-          </div>
-        </section>
-
-        {/* PRODUCT CONSOLE (looping demo) */}
-        <div className="w" style={{ paddingTop: "64px" }}>
-          <div className="cs" style={{ maxWidth: "1176px", margin: "0 auto" }}>
-            <div className="sb">
+      </div>
+      <div className="wf-body">
+        <div className="wf-nodes">
+          {nodes.map(([name, type], i) => {
+            const state = i < step ? "done" : i === step ? "on" : "wait";
+            const linkRight = i % 3 !== 2 && (i === activeIdx || i < step);
+            const linkDown = i < 3 && (i === activeIdx || i < step);
+            return (
               <div
-                className="hd"
-                style={{
-                  fontSize: "20px",
-                  fontWeight: "600",
-                  padding: "2px 12px 16px",
-                }}
+                key={name}
+                className={`wf-node ${state} ${linkRight ? "link-on" : ""} ${linkDown ? "link-down" : ""}`}
               >
-                Taxflow
-                <span style={{ color: "#1f4fd8" }}>.</span>
-              </div>
-              <div className="sbn">
-                <svg viewBox="0 0 24 24">
-                  <rect x="4" y="4" width="7" height="7" rx="1.5" />
-                  <rect x="13" y="4" width="7" height="7" rx="1.5" />
-                  <rect x="4" y="13" width="7" height="7" rx="1.5" />
-                  <rect x="13" y="13" width="7" height="7" rx="1.5" />
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d={icons[name]} />
                 </svg>
-                Overview
-              </div>
-              <div className="sbn on">
-                <svg viewBox="0 0 24 24">
-                  <circle cx="6" cy="6" r="2" />
-                  <circle cx="18" cy="6" r="2" />
-                  <circle cx="12" cy="19" r="2" />
-                  <path d="M6 8v2a4 4 0 004 4h4a4 4 0 004-4V8M12 14v3" />
-                </svg>
-                Workflows
-              </div>
-              <div className="sbn">
-                <svg viewBox="0 0 24 24">
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M10 8l6 4-6 4z" />
-                </svg>
-                Runs
-              </div>
-              <div className="sbn">
-                <svg viewBox="0 0 24 24">
-                  <path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z" />
-                  <path d="M9 12l2 2 4-4" />
-                </svg>
-                Verifications
-              </div>
-              <div className="sbn">
-                <svg viewBox="0 0 24 24">
-                  <path d="M5 4h14v16H5z" />
-                  <path d="M9 9h6M9 13h6M9 17h3" />
-                </svg>
-                Audit log
-              </div>
-              <div className="sbn">
-                <svg viewBox="0 0 24 24">
-                  <path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1" />
-                </svg>
-                Integrations
-              </div>
-              <div
-                className="mono"
-                style={{
-                  marginTop: "auto",
-                  padding: "14px 12px 0",
-                  color: "#8a96ad",
-                  fontSize: "10.5px",
-                }}
-              >
-                Sample workspace
-              </div>
-            </div>
-            <div>
-              <div className="bar">
-                <span>
-                  Workspace <span style={{ margin: "0 6px" }}>/</span>{" "}
-                  <b style={{ color: "#0f1b33", fontWeight: "500" }}>
-                    Workflows
-                  </b>
-                </span>
-                <span style={{ display: "flex" }}>
-                  <span className="tab t1">1 Describe</span>
-                  <span className="tab t2">2 Review</span>
-                  <span className="tab t3">3 Set up</span>
-                  <span className="tab t4">4 Run</span>
-                </span>
-              </div>
-              <div className="stage">
-                <div className="sc s1">
-                  <div
-                    className="hd"
-                    style={{ fontSize: "24px", fontWeight: "500" }}
-                  >
-                    New workflow
-                  </div>
-                  <div className="sub">
-                    Describe what should happen. Solora AI drafts the steps.
-                  </div>
-                  <div className="comp">
-                    <span
-                      className="pill"
-                      style={{ background: "#efe9ff", color: "#6a3df0" }}
-                    >
-                      ✦ Solora AI
-                    </span>
-                    <div className="pr">
-                      <span className="tp">
-                        <span className="gh">
-                          Every month, file my nil return and send the receipt
-                          to my WhatsApp
-                        </span>
-                        <span className="ov">
-                          Every month, file my nil return and send the receipt
-                          to my WhatsApp
-                        </span>
-                      </span>
-                    </div>
-                    <div className="top" style={{ marginTop: "30px" }}>
-                      <span
-                        className="mono e e16"
-                        style={{
-                          color: "#5b6a86",
-                          display: "flex",
-                          gap: "8px",
-                          alignItems: "center",
-                        }}
-                      >
-                        <i
-                          style={{
-                            width: "8px",
-                            height: "8px",
-                            borderRadius: "50%",
-                            background: "#7c4dff",
-                          }}
-                        />
-                        Drafting steps…
-                      </span>
-                      <span
-                        className="ink"
-                        style={{
-                          borderRadius: "8px",
-                          padding: "10px 18px",
-                          fontSize: "14px",
-                          fontWeight: "500",
-                        }}
-                      >
-                        Build workflow
-                      </span>
-                    </div>
-                  </div>
-                  <div style={{ marginTop: "22px" }}>
-                    <span className="cp">Nil return automation</span>
-                    <span className="cp">Receipt delivery</span>
-                    <span className="cp">Obligation alerts</span>
-                  </div>
-                </div>
-                <div className="sc s2">
-                  <div className="top">
-                    <div>
-                      <div
-                        className="hd"
-                        style={{ fontSize: "24px", fontWeight: "500" }}
-                      >
-                        Review the steps
-                      </div>
-                      <div
-                        className="sub"
-                        style={{ position: "relative", height: "20px" }}
-                      >
-                        <span
-                          className="x"
-                          style={{ animation: "dr 26s infinite" }}
-                        >
-                          <i
-                            style={{
-                              width: "8px",
-                              height: "8px",
-                              borderRadius: "50%",
-                              background: "#7c4dff",
-                            }}
-                          />
-                          Solora is drafting…
-                        </span>
-                        <span
-                          className="x"
-                          style={{
-                            opacity: "0",
-                            color: "#0f6b3a",
-                            animation: "rd 26s infinite",
-                          }}
-                        >
-                          <i
-                            style={{
-                              width: "8px",
-                              height: "8px",
-                              borderRadius: "50%",
-                              background: "#22c55e",
-                            }}
-                          />
-                          5 steps ready
-                        </span>
-                      </div>
-                    </div>
-                    <span
-                      className="pill"
-                      style={{ background: "#eef1f6", color: "#5b6a86" }}
-                    >
-                      Draft
+                <div className="wf-text">
+                  <div className="wf-top">
+                    <b>{name}</b>
+                    <span className="wf-s">
+                      {state === "done" ? "✓ Done" : state === "on" ? "Running" : "Waiting"}
                     </span>
                   </div>
-                  <div style={{ marginTop: "22px" }}>
-                    <div className="rw e e1">
-                      <span className="tl">
-                        <svg viewBox="0 0 24 24">
-                          <rect x="4" y="5" width="16" height="15" rx="3" />
-                          <path d="M4 10h16M8 3v4M16 3v4" />
-                        </svg>
-                      </span>
-                      <div>
-                        <b>Schedule</b>
-                        <small>Monthly, 1st of the month, 08:00 EAT</small>
-                      </div>
-                      <span className="mono">Trigger</span>
-                    </div>
-                    <div className="rw e e2">
-                      <span className="tl">
-                        <svg viewBox="0 0 24 24">
-                          <path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z" />
-                          <path d="M9 12l2 2 4-4" />
-                        </svg>
-                      </span>
-                      <div>
-                        <b>Verify PIN</b>
-                        <small>Solora AI checks the PIN status</small>
-                      </div>
-                      <span className="mono">Verify</span>
-                    </div>
-                    <div className="rw e e3">
-                      <span className="tl">
-                        <svg viewBox="0 0 24 24">
-                          <circle cx="6" cy="6" r="2" />
-                          <circle cx="18" cy="6" r="2" />
-                          <circle cx="12" cy="19" r="2" />
-                          <path d="M6 8v2a4 4 0 004 4h4a4 4 0 004-4V8M12 14v3" />
-                        </svg>
-                      </span>
-                      <div>
-                        <b>Check obligations</b>
-                        <small>Branch if anything is still open</small>
-                      </div>
-                      <span className="mono">Branch</span>
-                    </div>
-                    <div className="rw e e4">
-                      <span className="tl">
-                        <svg viewBox="0 0 24 24">
-                          <path d="M7 3h7l4 4v14H7z" />
-                          <path d="M14 3v4h4M10 14l2 2 3-4" />
-                        </svg>
-                      </span>
-                      <div>
-                        <b>File nil return</b>
-                        <small>Submit to KRA iTax</small>
-                      </div>
-                      <span className="mono">Action</span>
-                    </div>
-                    <div className="rw e e5">
-                      <span className="tl">
-                        <svg viewBox="0 0 24 24">
-                          <path d="M4 12L20 4l-4 16-4-7z" />
-                        </svg>
-                      </span>
-                      <div>
-                        <b>Send receipt</b>
-                        <small>Deliver on WhatsApp</small>
-                      </div>
-                      <span className="mono">Notify</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="sc s3">
-                  <div
-                    className="hd"
-                    style={{ fontSize: "24px", fontWeight: "500" }}
-                  >
-                    Set it up
-                  </div>
-                  <div className="sub">
-                    Choose when it runs and where the receipt goes.
-                  </div>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1.15fr .85fr",
-                      gap: "28px",
-                      marginTop: "24px",
-                    }}
-                  >
-                    <div>
-                      <div className="fld e e6">
-                        <label>Schedule</label>
-                        <div>Monthly · 1st of the month · 08:00 EAT</div>
-                      </div>
-                      <div className="fld e e7">
-                        <label>Send receipt to</label>
-                        <div>WhatsApp · 07•• ••• 123</div>
-                      </div>
-                      <div className="fld e e8">
-                        <label>If a step fails</label>
-                        <div>Email me · you@example.com</div>
-                      </div>
-                      <div className="top" style={{ marginTop: "22px" }}>
-                        <span
-                          className="top"
-                          style={{ gap: "12px", justifyContent: "flex-start" }}
-                        >
-                          <span className="tgl">
-                            <i />
-                          </span>
-                          <b style={{ fontWeight: "500", fontSize: "15px" }}>
-                            Activate workflow
-                          </b>
-                        </span>{" "}
-                        <span
-                          style={{
-                            position: "relative",
-                            width: "132px",
-                            height: "40px",
-                          }}
-                        >
-                          <span
-                            className="ink"
-                            style={{
-                              position: "absolute",
-                              inset: "0",
-                              borderRadius: "8px",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              fontSize: "14px",
-                              fontWeight: "500",
-                              animation: "cb 26s infinite",
-                            }}
-                          >
-                            Activate
-                          </span>
-                          <span
-                            style={{
-                              position: "absolute",
-                              inset: "0",
-                              borderRadius: "8px",
-                              background: "#e1f6e8",
-                              color: "#0f6b3a",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              fontSize: "14px",
-                              fontWeight: "500",
-                              opacity: "0",
-                              animation: "cf 26s infinite",
-                            }}
-                          >
-                            Activated ✓
-                          </span>
-                        </span>
-                      </div>
-                    </div>
-                    <div
-                      style={{
-                        border: "1px solid #e2e6ee",
-                        borderRadius: "14px",
-                        padding: "20px",
-                        alignSelf: "start",
-                        background: "#fafbfc",
-                      }}
-                    >
-                      <span className="mono" style={{ color: "#5b6a86" }}>
-                        Summary
-                      </span>
-                      <div
-                        className="top"
-                        style={{ marginTop: "14px", fontSize: "14px" }}
-                      >
-                        <span style={{ color: "#5b6a86" }}>Steps</span>
-                        <b style={{ fontWeight: "500" }}>5</b>
-                      </div>
-                      <div
-                        className="top"
-                        style={{ marginTop: "10px", fontSize: "14px" }}
-                      >
-                        <span style={{ color: "#5b6a86" }}>Runs</span>
-                        <b style={{ fontWeight: "500" }}>Monthly</b>
-                      </div>
-                      <div
-                        className="top"
-                        style={{ marginTop: "10px", fontSize: "14px" }}
-                      >
-                        <span style={{ color: "#5b6a86" }}>Delivery</span>
-                        <b style={{ fontWeight: "500" }}>WhatsApp</b>
-                      </div>
-                      <div
-                        className="top"
-                        style={{ marginTop: "10px", fontSize: "14px" }}
-                      >
-                        <span style={{ color: "#5b6a86" }}>On failure</span>
-                        <b style={{ fontWeight: "500" }}>Email</b>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="sc s4" style={{ padding: "0" }}>
-                  <div
-                    className="mn"
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1.6fr 1fr",
-                      height: "100%",
-                    }}
-                  >
-                    <div style={{ padding: "26px 0 0" }}>
-                      <div className="top" style={{ padding: "0 16px 20px" }}>
-                        <div>
-                          <div
-                            className="hd"
-                            style={{ fontSize: "24px", fontWeight: "500" }}
-                          >
-                            Workflows
-                          </div>
-                          <div className="sub">
-                            Automations that run on a schedule or on an event.
-                          </div>
-                        </div>
-                      </div>
-                      <div className="tb h mono" style={{ fontSize: "11px" }}>
-                        <span>Name</span>
-                        <span>Trigger</span>
-                        <span>Last run</span>
-                        <span>Status</span>
-                      </div>
-                      <div
-                        className="tb r sel e e15"
-                        style={{
-                          animationName: "e15,nr",
-                          animationDuration: "26s,26s",
-                        }}
-                      >
-                        <b>Nil return · Monthly</b>
-                        <span className="g">1st of month, 08:00</span>
-                        <span
-                          className="g"
-                          style={{ position: "relative", height: "20px" }}
-                        >
-                          <span
-                            className="x ru"
-                            style={{
-                              animation: "ru 26s infinite",
-                              color: "#8a5a00",
-                            }}
-                          >
-                            Running…
-                          </span>
-                          <span
-                            className="x dn"
-                            style={{
-                              opacity: "0",
-                              animation: "dn 26s infinite",
-                            }}
-                          >
-                            Just now
-                          </span>
-                        </span>
-                        <span
-                          className="pill"
-                          style={{
-                            background: "#e1f6e8",
-                            color: "#0f6b3a",
-                            justifySelf: "start",
-                          }}
-                        >
-                          Active
-                        </span>
-                      </div>
-                      <div className="tb r">
-                        <b>Obligation alerts</b>
-                        <span className="g">Mondays, 07:30</span>
-                        <span className="g">14 Dec 2026</span>
-                        <span
-                          className="pill"
-                          style={{
-                            background: "#e1f6e8",
-                            color: "#0f6b3a",
-                            justifySelf: "start",
-                          }}
-                        >
-                          Active
-                        </span>
-                      </div>
-                      <div className="tb r">
-                        <b>Receipt delivery</b>
-                        <span className="g">When a return is filed</span>
-                        <span className="g">1 Dec 2026</span>
-                        <span
-                          className="pill"
-                          style={{
-                            background: "#e1f6e8",
-                            color: "#0f6b3a",
-                            justifySelf: "start",
-                          }}
-                        >
-                          Active
-                        </span>
-                      </div>
-                      <div className="tb r">
-                        <b>Rental income reminder</b>
-                        <span className="g">Monthly, 5th</span>
-                        <span className="g">Not run yet</span>
-                        <span
-                          className="pill"
-                          style={{
-                            background: "#eef1f6",
-                            color: "#5b6a86",
-                            justifySelf: "start",
-                          }}
-                        >
-                          Draft
-                        </span>
-                      </div>
-                      <div className="tb r">
-                        <b>Supplier verification</b>
-                        <span className="g">On demand</span>
-                        <span className="g">20 Nov 2026</span>
-                        <span
-                          className="pill"
-                          style={{
-                            background: "#fdf1d8",
-                            color: "#8a5a00",
-                            justifySelf: "start",
-                          }}
-                        >
-                          Paused
-                        </span>
-                      </div>
-                    </div>
-                    <div className="ds">
-                      <div className="top">
-                        <span
-                          className="hd"
-                          style={{ fontSize: "18px", fontWeight: "500" }}
-                        >
-                          Nil return · Monthly
-                        </span>
-                        <span
-                          className="pill"
-                          style={{
-                            background: "#e1f6e8",
-                            color: "#0f6b3a",
-                            justifySelf: "start",
-                          }}
-                        >
-                          Active
-                        </span>
-                      </div>
-                      <div
-                        style={{
-                          position: "relative",
-                          height: "20px",
-                          marginTop: "8px",
-                          fontSize: "13.5px",
-                          color: "#5b6a86",
-                        }}
-                      >
-                        <span
-                          className="x ru"
-                          style={{
-                            animation: "ru 26s infinite",
-                            color: "#8a5a00",
-                          }}
-                        >
-                          <i
-                            style={{
-                              width: "8px",
-                              height: "8px",
-                              borderRadius: "50%",
-                              background: "#f59e0b",
-                            }}
-                          />
-                          Running now…
-                        </span>
-                        <span
-                          className="x dn"
-                          style={{
-                            opacity: "0",
-                            animation: "dn 26s infinite",
-                            color: "#0f6b3a",
-                          }}
-                        >
-                          <i
-                            style={{
-                              width: "8px",
-                              height: "8px",
-                              borderRadius: "50%",
-                              background: "#22c55e",
-                            }}
-                          />
-                          Completed in 11s
-                        </span>
-                      </div>
-                      <div className="pbt">
-                        <div className="pbf" />
-                      </div>
-                      <ul className="tm">
-                        <li className="e e9">
-                          <i>✓</i>
-                          Schedule triggered
-                          <span>08:00:00</span>
-                        </li>
-                        <li className="e e10">
-                          <i>✓</i>
-                          PIN verified, status Active
-                          <span>08:00:02</span>
-                        </li>
-                        <li className="e e11">
-                          <i>✓</i>
-                          No open obligations
-                          <span>08:00:04</span>
-                        </li>
-                        <li className="e e12">
-                          <i>✓</i>
-                          Nil return filed on KRA iTax
-                          <span>08:00:09</span>
-                        </li>
-                        <li className="e e13">
-                          <i>✓</i>
-                          Receipt sent on WhatsApp
-                          <span>08:00:11</span>
-                        </li>
-                        <li className="e e14">
-                          <i className="sk">–</i>
-                          <span
-                            style={{
-                              color: "#8a96ad",
-                              fontFamily: "var(--font-inter),sans-serif",
-                              fontSize: "14px",
-                            }}
-                          >
-                            Alert owner by email, skipped
-                          </span>
-                        </li>
-                      </ul>
-                    </div>
-                  </div>
+                  <small>{type}</small>
                 </div>
               </div>
-            </div>
-          </div>
+            );
+          })}
         </div>
-        {/* TOOLS */}
-        <section className="w hx-sec" id="tools">
-          <h2 className="hd h2">KRA tools, ready now.</h2>
-          <div className="hx-tools">
-            {tools.map(([icon, title, text, free]) => (
-              <a key={title} href="#">
-                <span className="top">
-                  <svg aria-hidden="true">
-                    <use href={`#${icon}`} />
-                  </svg>
-                  {free && <span className="pill">Free</span>}
-                </span>
-                <b>{title}</b>
-                <small>{text}</small>
-              </a>
+        <div className="wf-log">
+          <div className="wf-head">
+            <span>{tab} · example run</span>
+            <b>{step >= nodes.length ? "✓ Succeeded" : "Running"}</b>
+          </div>
+          <div className="wf-lines" ref={logRef}>
+            {log.slice(0, step + 1).map((line) => (
+              <p key={line}>{line}</p>
             ))}
-            <div>
-              <b>Coming soon</b>
-              <small>{soon.join(", ")}</small>
-            </div>
-          </div>
-        </section>
-
-        {/* WORKS WITH */}
-        <div className="w" style={{ paddingTop: "72px", textAlign: "center" }}>
-          <span className="mono" style={{ color: "#5b6a86" }}>
-            Connects to the systems you already use
-          </span>
-          <div
-            className="hd"
-            style={{
-              display: "flex",
-              gap: "56px",
-              justifyContent: "center",
-              flexWrap: "wrap",
-              marginTop: "26px",
-              fontSize: "24px",
-              color: "#33415c",
-              letterSpacing: "-.02em",
-            }}
-          >
-            <span>KRA iTax</span>
-            <span>eTIMS</span>
-            <span>M-Pesa</span>
-            <span>WhatsApp</span>
-            <span>Email</span>
-          </div>
-        </div>
-        {/* TURNOVER TAX AUTOMATION */}
-        <section className="w hx-sec">
-          <h2 className="hd h2">Turnover tax, from sale to PRN.</h2>
-          <p className="p tot-lead">
-            Connect your POS or sales system once. Taxflow checks your sales,
-            works out the tax, files the return and sends you the PRN to pay.
-          </p>
-          <div className="cs tot">
-            <div className="sb">
-              <div className="hd tot-logo">
-                Taxflow<span>.</span>
-              </div>
-              <div className="sbn">Overview</div>
-              <div className="sbn on">Workflows</div>
-              <div className="sbn">Runs</div>
-              <div className="sbn">Audit log</div>
-              <div className="sbn">Integrations</div>
-            </div>
-            <div>
-              <div className="bar">
-                <span>
-                  Workflows / <b>Turnover tax · Monthly</b>
-                </span>
-                <span className="tot-live">POS connected</span>
-              </div>
-              <div className="mn tot-main">
-                <div>
-                  <div className="tot-head">
-                    <b className="hd">Sales from your POS</b>
-                    <small>Each sale is sent to Taxflow as it happens</small>
-                  </div>
-                  <div className="tot-r h mono">
-                    <span>Sale</span>
-                    <span>Amount</span>
-                    <span>Check</span>
-                  </div>
-                  {sales.map(([id, amount], i) => (
-                    <div key={id} className={`tot-r a a${i + 1}`}>
-                      <span>{id}</span>
-                      <span>{amount}</span>
-                      <span className="pill">Valid</span>
-                    </div>
-                  ))}
-                  <div className="tot-r a a5 sum">
-                    <span>December total</span>
-                    <span>KES 400,000</span>
-                    <span />
-                  </div>
-                  <div className="tot-note a a12">
-                    <b>Turnover tax return filed</b>
-                    <p>Pay KES 6,000 on KRA by 20 Jan 2027</p>
-                    <p>PRN 2027••••••••••</p>
-                  </div>
-                </div>
-                <div className="ds">
-                  <div className="top">
-                    <b className="hd">Current run</b>
-                    <span className="tot-state">
-                      <span className="pill run">Running</span>
-                      <span className="pill done">Completed</span>
-                    </span>
-                  </div>
-                  <div className="pbt">
-                    <div className="tot-bar" />
-                  </div>
-                  <ul className="tm">
-                    {steps.map((step, i) => (
-                      <li key={step} className={`a a${i + 6}`}>
-                        <i>✓</i>
-                        {step}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            </div>
-          </div>
-          <p className="tot-foot">
-            Example run. Turnover tax is 1.5% of gross sales.
-          </p>
-        </section>
-
-        {/* HOW IT WORKS */}
-        <div className="w" style={{ paddingTop: "128px" }}>
-          <div
-            style={{
-              textAlign: "center",
-              maxWidth: "680px",
-              margin: "0 auto 56px",
-            }}
-          >
-            <h2 className="hd h2">
-              From idea to running workflow in three steps.
-            </h2>
-          </div>
-          <div
-            className="c3"
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(3,1fr)",
-              gap: "24px",
-            }}
-          >
-            <div className="card">
-              <div className="vis" style={{ background: "#efe9ff" }}>
-                <div className="mini">
-                  <span
-                    className="pill"
-                    style={{ background: "#efe9ff", color: "#6a3df0" }}
-                  >
-                    ✦ Solora AI
-                  </span>
-                  <div
-                    style={{
-                      marginTop: "12px",
-                      fontSize: "15px",
-                      lineHeight: "1.5",
-                    }}
-                  >
-                    Every month, file my nil return and send the receipt to my
-                    WhatsApp.
-                  </div>
-                </div>
-              </div>
-              <div style={{ padding: "26px" }}>
-                <h3
-                  className="hd"
-                  style={{ margin: "0 0 8px", fontSize: "22px" }}
-                >
-                  1. Describe it
-                </h3>
-                <p className="p" style={{ fontSize: "15px" }}>
-                  Write the outcome in plain English. Solora drafts every step
-                  for you.
-                </p>
-              </div>
-            </div>
-            <div className="card">
-              <div className="vis" style={{ background: "#e8eefc" }}>
-                <div className="mini">
-                  <div
-                    className="top"
-                    style={{
-                      paddingBottom: "9px",
-                      borderBottom: "1px solid #e9edf5",
-                    }}
-                  >
-                    <span style={{ color: "#5b6a86" }}>Taxpayer</span>
-                    <b>J**** M****</b>
-                  </div>
-                  <div
-                    className="top"
-                    style={{
-                      padding: "9px 0",
-                      borderBottom: "1px solid #e9edf5",
-                    }}
-                  >
-                    <span style={{ color: "#5b6a86" }}>KRA PIN</span>
-                    <b className="mono" style={{ fontSize: "12px" }}>
-                      A0••••••••Z
-                    </b>
-                  </div>
-                  <div className="top" style={{ paddingTop: "9px" }}>
-                    <span style={{ color: "#5b6a86" }}>Status</span>
-                    <span
-                      className="pill"
-                      style={{ background: "#e1f6e8", color: "#0f6b3a" }}
-                    >
-                      Active
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div style={{ padding: "26px" }}>
-                <h3
-                  className="hd"
-                  style={{ margin: "0 0 8px", fontSize: "22px" }}
-                >
-                  2. Review and verify
-                </h3>
-                <p className="p" style={{ fontSize: "15px" }}>
-                  Check each step, then verify PINs and obligations at the
-                  source.
-                </p>
-              </div>
-            </div>
-            <div className="card">
-              <div className="vis" style={{ background: "#e2f6ea" }}>
-                <div
-                  className="mini"
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "10px",
-                  }}
-                >
-                  <div className="top">
-                    <span>Nil return filed</span>
-                    <span
-                      className="mono"
-                      style={{ fontSize: "11px", color: "#5b6a86" }}
-                    >
-                      08:00:09
-                    </span>
-                  </div>
-                  <div className="top">
-                    <span>Receipt sent on WhatsApp</span>
-                    <span
-                      className="mono"
-                      style={{ fontSize: "11px", color: "#5b6a86" }}
-                    >
-                      08:00:11
-                    </span>
-                  </div>
-                  <span
-                    className="pill"
-                    style={{
-                      background: "#e1f6e8",
-                      color: "#0f6b3a",
-                      alignSelf: "flex-start",
-                    }}
-                  >
-                    Example run
-                  </span>
-                </div>
-              </div>
-              <div style={{ padding: "26px" }}>
-                <h3
-                  className="hd"
-                  style={{ margin: "0 0 8px", fontSize: "22px" }}
-                >
-                  3. Run and keep the record
-                </h3>
-                <p className="p" style={{ fontSize: "15px" }}>
-                  It runs on schedule and logs every step for you or your
-                  accountant.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-        {/* CTA */}
-        <div
-          className="w"
-          style={{ paddingTop: "112px", paddingBottom: "112px" }}
-        >
-          <div
-            style={{
-              background: "#f3f0ff",
-              borderRadius: "32px",
-              padding: "80px 48px",
-              textAlign: "center",
-            }}
-          >
-            <h2 className="hd h2" style={{ fontSize: "52px" }}>
-              Put your tax on autopilot.
-            </h2>
-            <p
-              className="p"
-              style={{
-                margin: "16px auto 0",
-                maxWidth: "520px",
-                fontSize: "18px",
-              }}
-            >
-              Start with a free PIN lookup, or talk to us about automating your
-              filings.
-            </p>
-            <div
-              style={{
-                display: "flex",
-                gap: "12px",
-                justifyContent: "center",
-                marginTop: "32px",
-                flexWrap: "wrap",
-              }}
-            >
-              <a href="#" className="btn ink">
-                Start free
-              </a>
-              <a
-                href="#"
-                className="btn"
-                style={{ border: "1.5px solid #c9c2ee", background: "#fff" }}
-              >
-                Talk to sales
-              </a>
-            </div>
-          </div>
-        </div>
-        {/* FOOTER */}
-        <div style={{ background: "#f7f9fd", borderTop: "1px solid #e4e9f2" }}>
-          <div
-            className="w ft"
-            style={{ paddingTop: "64px", paddingBottom: "32px" }}
-          >
-            <div
-              className="c4"
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1.5fr 1fr 1fr 1fr",
-                gap: "40px",
-              }}
-            >
-              <div>
-                <div className="hd" style={{ fontSize: "24px" }}>
-                  Taxflow
-                  <span style={{ color: "#1f4fd8" }}>.</span>
-                </div>
-                <p
-                  style={{
-                    margin: "14px 0 0",
-                    maxWidth: "300px",
-                    lineHeight: "1.6",
-                    color: "#4b5873",
-                    fontSize: "15px",
-                  }}
-                >
-                  Tax automation for Kenya. Official KRA Ushuru Mashinani
-                  Partner.
-                </p>
-              </div>
-              <div>
-                <span className="mono" style={{ color: "#5b6a86" }}>
-                  Products
-                </span>
-                <a href="#">Find My KRA PIN</a>
-                <a href="#">Verify KRA PIN</a>
-                <a href="#">Check My Obligations</a>
-              </div>
-              <div>
-                <span className="mono" style={{ color: "#5b6a86" }}>
-                  Services
-                </span>
-                <a href="#">Solora AI</a>
-                <a href="#">Nil Tax Automation</a>
-                <a href="#">eTIMS</a>
-              </div>
-              <div>
-                <span className="mono" style={{ color: "#5b6a86" }}>
-                  Company
-                </span>
-                <a href="#">Pricing</a>
-                <a href="#">Contact</a>
-                <a href="#">{"Terms & Conditions"}</a>
-                <a href="#">Privacy Policy</a>
-              </div>
-            </div>
-            <div
-              className="top"
-              style={{
-                flexWrap: "wrap",
-                gap: "12px",
-                marginTop: "48px",
-                paddingTop: "22px",
-                borderTop: "1px solid #e4e9f2",
-                fontSize: "13px",
-                color: "#5b6a86",
-              }}
-            >
-              <span>© 2026 Taxflow Africa. All rights reserved.</span>
-              <span>Powered by Xeco Group</span>
-            </div>
+            {step < nodes.length && (
+              <p className="pending">Waiting for {nodes[step][0].toLowerCase()}...</p>
+            )}
+            {step >= nodes.length && <p className="ok">{next[flow]}</p>}
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// Demo data only. Replace with real POS, upload, filing and messaging results.
+const sales = [
+  ["Jane Mwangi", "2 pizzas", "10:02", 500, "Shop till"],
+  ["Baraka Stores", "6 pizzas", "10:05", 1500, "eTIMS"],
+  ["Peter Otieno", "1 pizza, 1 soda", "10:09", 350, "M-Pesa till"],
+  ["Amani School", "20 pizzas", "10:14", 5000, "Online store"],
+] as const;
+const earlierSales = 392650;
+const stages = ["Sales records", "Total sales", "Tax preparation", "Smart review", "Return filing", "PRN generation", "Notifications"];
+const kes = (n: number) => `KES ${n.toLocaleString("en-US")}`;
+// Replace with the real KRA submission. Resolve false if it is not confirmed.
+const submitReturn = async () => true;
+
+const totCss = `
+.tf .tot p{font-size:14px}.tf .tot p.tot-big{font-size:36px;line-height:1.15}
+.tot{margin-top:28px;border:1px solid #e4e2f0;border-radius:0;overflow:hidden;background:#fff;box-shadow:0 30px 60px -30px rgba(45,25,120,.35)}
+.tot-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 20px;background:#15122b;color:#fff;font-size:14px}
+.tot-src{display:flex;gap:4px;padding:4px;border-radius:8px;background:#27234a}
+.tot-src span{padding:5px 12px;border-radius:6px;color:#b9b4d9;transition:all .3s}
+.tot-src .on{background:#fff;color:#15122b;font-weight:600}
+.tot-steps{display:grid;grid-template-columns:repeat(7,1fr);padding:20px 12px 4px}
+.tot-step{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:#77738c}
+.tot-step i{position:relative;z-index:1;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:2px solid #e4e2f0;background:#fff;font-style:normal;font-weight:600;transition:all .35s}
+.tot-step:not(:first-child)::before{content:"";position:absolute;top:13px;right:50%;width:100%;height:2px;background:#e4e2f0;transition:background .35s}
+.tot-step.done::before,.tot-step.now::before{background:#6d4aff}
+.tot-step.done i{background:#6d4aff;border-color:#6d4aff;color:#fff}
+.tot-step.now{color:#15122b;font-weight:600}.tot-step.now i{border-color:#6d4aff;color:#6d4aff;box-shadow:0 0 0 5px #eeeaff}
+.tot-body{display:grid;grid-template-columns:1fr 64px 1.15fr;align-items:center;padding:20px}
+.tot-box{align-self:stretch;height:480px;min-width:0;overflow:hidden;border:1px solid #ecebf3;border-radius:0;padding:18px;background:#fbfbfe}
+.tot-box h4{margin:0 0 14px;font-size:15px;font-weight:600}.tot-box h4 small{display:block;font-size:13px;font-weight:500;color:#6d4aff}
+.tot-sale{display:flex;align-items:center;gap:12px;padding:10px;margin-bottom:8px;border:1px solid #ecebf3;border-radius:8px;background:#fff;font-size:14px;animation:tot-in .45s both}
+.tot-av{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#eeeaff;color:#4b2fd1;font-size:12px;font-weight:700}
+.tot-sale div{flex:1;min-width:0}.tot-sale small{display:block;color:#77738c}.tot-sale b{white-space:nowrap}
+.tot-ok{color:#15803d}.tot-line small{display:block;color:#77738c;font-size:12px}
+.tot-big{margin:0 0 14px;font-size:40px;font-weight:600;letter-spacing:-.03em;line-height:1.1}
+.tot-line{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid #ecebf3;font-size:14px;animation:tot-in .45s both}
+.tot-view{animation:tot-in .4s both}
+.tot-total{display:flex;justify-content:space-between;margin-top:12px;padding:14px;border-radius:8px;background:#15122b;color:#fff;font-size:14px}
+.tot-wire{position:relative;height:2px;background:#e4e2f0}
+.tot-wire span{position:absolute;top:-4px;width:10px;height:10px;border-radius:50%;background:#6d4aff;box-shadow:0 0 0 5px #eeeaff;animation:tot-move 1s ease-in-out both}
+.tot-spin{width:46px;height:46px;margin:30px auto 16px;border-radius:50%;border:4px solid #eeeaff;border-top-color:#6d4aff;animation:tot-turn .8s linear infinite}
+.tot-prn{margin-bottom:10px;padding:16px;border:2px dashed #b7a6ff;border-radius:10px;background:#fff;text-align:center;font-size:20px;font-weight:700}
+.tot-msg{margin-bottom:10px;padding:14px;border-radius:10px;font-size:14px;animation:tot-in .5s both}
+.tot-error{padding:14px;border-radius:8px;background:#fef2f2;color:#991b1b;font-size:14px}
+@keyframes tot-in{from{opacity:0;transform:translateY(10px)}}
+@keyframes tot-move{from{left:0}to{left:calc(100% - 10px)}}
+@keyframes tot-turn{to{transform:rotate(360deg)}}
+.nil-side{display:grid;grid-template-columns:minmax(0,1fr) 660px;gap:40px;align-items:start}
+.nil-side .sec-sub{margin-top:-16px;margin-bottom:16px}
+.nil-points{margin:20px 0 24px;padding-left:18px;color:#62626a}.nil-points li{margin-bottom:10px}.nil-points b{color:#111114}
+.nil-side .tot-bar{padding:10px 14px;font-size:13px}
+.nil-side .tot-steps{padding:14px 6px 0}
+.nil-side .tot-step i{width:24px;height:24px;font-size:12px}.nil-side .tot-step:not(:first-child)::before{top:11px}
+.nil-side .tot{margin-top:0;min-width:0}
+.nil-side .tot-src{flex-wrap:wrap}
+.nil-side .tot-src span{font-size:13px;padding:5px 9px}
+.nil-side .tot-body{grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr);padding:14px}
+.nil-side .tot-box{height:350px;padding:10px}
+.nil-side .tot-box h4{margin-bottom:8px;font-size:14px}
+.nil-side .tot-line{padding:8px 0;font-size:13px;gap:8px}
+.nil-side .tot-step{font-size:11px;text-align:center}
+.nil-side .tot-sale{gap:8px;padding:5px 8px;margin-bottom:5px;font-size:13px;line-height:1.35}
+.nil-side .tot-av{width:26px;height:26px;font-size:11px}
+@media(max-width:1100px){.nil-side{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.nil-side .tot-body{grid-template-columns:minmax(0,1fr)}.nil-side .tot-step{font-size:0}.tot-body{grid-template-columns:1fr;gap:12px;padding:12px}.tot-wire{display:none}.tot-step{font-size:0}.tot-step i{font-size:12px}}
+@media(prefers-reduced-motion:reduce){.tot *{animation:none!important;transition:none!important}}
+`;
+
+function TurnoverDemo() {
+  // phase follows the stages list. count is the number of sales recorded.
+  const [{ upload, phase, count }, setRun] = useState({ upload: false, phase: 0, count: 0 });
+  const [failed, setFailed] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // People who prefer less motion see the finished result, without movement.
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setRun({ upload: false, phase: 6, count: sales.length });
+      return;
+    }
+    const observer = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { threshold: 0.2 });
+    if (ref.current) observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!visible || failed) return;
+    let cancelled = false;
+    const wait = phase === 0 ? 1200 : phase === 2 ? 5000 : phase === 6 ? 4500 : 2600;
+    const t = setTimeout(async () => {
+      if (phase === 4 && !(await submitReturn())) {
+        if (!cancelled) setFailed(true);
+        return;
+      }
+      if (cancelled) return;
+      if (phase === 0 && count < sales.length) setRun({ upload, phase, count: count + 1 });
+      else if (phase < 6) setRun({ upload, phase: phase + 1, count });
+      else setRun({ upload: !upload, phase: 0, count: 0 }); // Sales system, then upload, then repeat
+    }, wait);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [upload, phase, count, visible, failed]);
+
+  const recorded = sales.slice(0, count);
+  const total = earlierSales + recorded.reduce((sum, s) => sum + s[3], 0);
+  const tax = Math.round(total * 0.015);
+  const line = (label: string, value: string, ok = false) => (
+    <div className="tot-line" key={label}>
+      <span>{label}</span>
+      <b className={ok ? "tot-ok" : ""}>{value}</b>
+    </div>
+  );
+  const titles = [
+    "Sales records",
+    "Total sales",
+    "Tax preparation",
+    "Smart review",
+    failed ? "Return filing: not confirmed" : "Return filing",
+    "PRN generation",
+    "Notifications",
+  ];
+
+  return (
+    <div className="tot" ref={ref}>
+      <style dangerouslySetInnerHTML={{ __html: totCss }} />
+      <div className="tot-bar">
+        <b>Taxflow Live · Sales to tax filing</b>
+        <div className="tot-src">
+          <span className={upload ? "" : "on"}>Sales system / e-invoicing</span>
+          <span className={upload ? "on" : ""}>Uploaded sales</span>
+        </div>
+      </div>
+
+      <div className="tot-steps">
+        {stages.map((name, i) => (
+          <div key={name} className={`tot-step ${i < phase || phase === 6 ? "done" : i === phase ? "now" : ""}`}>
+            <i>{i < phase || phase === 6 ? "✓" : i + 1}</i>
+            {name}
+          </div>
+        ))}
+      </div>
+
+      <div className="tot-body">
+        <div className="tot-box">
+          <h4>{upload ? "december-sales.xlsx (last 4 rows)" : "Your sales systems"}</h4>
+          {(upload ? sales : recorded).map((s, i) => (
+            <div className="tot-sale" key={`${upload}-${s[0]}`}>
+              <span className="tot-av">{s[0].split(" ").map((w) => w[0]).join("")}</span>
+              <div>
+                {s[0]}
+                <small>{s[1]} · 31 Dec, {s[2]} · {upload ? "Excel file" : s[4]}</small>
+              </div>
+              <b className={i < count ? "tot-ok" : ""}>{i < count ? "✓ " : ""}{kes(s[3])}</b>
+            </div>
+          ))}
+        </div>
+
+        <div className="tot-wire">
+          {phase === 0 && count < sales.length && visible && <span key={`${upload}-${count}`} />}
+        </div>
+
+        <div className="tot-box">
+          <h4>Taxflow Tax Engine<small>{titles[phase]}</small></h4>
+          <div className="tot-view" key={phase}>
+            {phase === 0 && (
+              <>
+                {recorded.map((s) => (
+                  <div className="tot-line" key={s[0]}>
+                    <span>
+                      {s[0]}
+                      <small>{s[1]} · 31 Dec 2026, {s[2]}</small>
+                      <small>Source: {upload ? "Uploaded Excel file" : s[4]}</small>
+                    </span>
+                    <b>{kes(s[3])}</b>
+                  </div>
+                ))}
+                <div className="tot-total">
+                  <span>Running total</span>
+                  <b>{kes(total)}</b>
+                </div>
+              </>
+            )}
+            {phase === 1 && (
+              <>
+                <p className="tot-big">{kes(total)}</p>
+                {line(upload ? "Earlier rows in file" : "Recorded earlier", kes(earlierSales))}
+                {line("Latest sales recorded", `${count} of ${sales.length}`)}
+                {line("Records checked", "✓ No errors", true)}
+              </>
+            )}
+            {phase === 2 && (
+              <>
+                <div className="tot-total" style={{ marginTop: 0, marginBottom: 10 }}>
+                  <span>Tax to be paid (1.5% of {kes(total)})</span>
+                  <b>{kes(tax)}</b>
+                </div>
+                {[
+                  ["KRA PIN", "A00000000Z ✓ Verified"],
+                  ["Taxpayer name", "John Kamau (example)"],
+                  ["Tax obligation", "Turnover tax ✓ Active"],
+                  ["Filing period", "1–31 Dec 2026"],
+                  ["Due date", "20 Jan 2027"],
+                  ["Taxpayer details", "✓ Confirmed"],
+                ].map(([label, value], i) => (
+                  <div className="tot-line" key={label} style={{ animationDelay: `${0.3 + i * 0.5}s` }}>
+                    <span>{label}</span>
+                    <b className={value.includes("✓") ? "tot-ok" : ""}>{value}</b>
+                  </div>
+                ))}
+              </>
+            )}
+            {phase === 3 && (
+              <>
+                {line("Total sales", kes(total))}
+                {line("Turnover tax rate", "1.5%")}
+                <div className="tot-total">
+                  <span>Tax to be paid</span>
+                  <b>{kes(tax)}</b>
+                </div>
+                {phase === 3 && (
+                  <>
+                    {line("Totals match records", "✓ Passed", true)}
+                    {line("Duplicate sales", "✓ None", true)}
+                    {line("Approved by your auto-file rule", "✓", true)}
+                  </>
+                )}
+              </>
+            )}
+            {phase === 4 && (failed ? (
+              <div className="tot-error" role="alert">
+                KRA did not confirm the submission. No PRN was generated. Check the return status before submitting again.
+              </div>
+            ) : (
+              <>
+                <div className="tot-spin" />
+                <p style={{ textAlign: "center" }}>Sending your return to iTax...</p>
+              </>
+            ))}
+            {phase === 5 && (
+              <>
+                <div className="tot-prn">Example PRN</div>
+                {line("Return", "✓ Submitted", true)}
+                {line("Amount to pay", kes(tax))}
+                {line("Pay by", "20 Jan 2027")}
+              </>
+            )}
+            {phase === 6 && [["WhatsApp", "#e7f8ee"], ["Email", "#eef2ff"]].map(([channel, color], i) => (
+              <div className="tot-msg" key={channel} style={{ background: color, animationDelay: `${i * 0.5}s` }}>
+                <b>{channel} <span className="tot-ok">✓ Sent</span></b>
+                <div>Your December turnover tax return is filed. Pay {kes(tax)} by 20 Jan 2027 using your PRN.</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Demo data only. Replace with real KRA checks and filing results.
+const nilAccounts = [
+  ["Family account", ["Mary Wanjiru", "Peter Kamau", "Grace Njeri", "Brian Mwangi", "Faith Akinyi"]],
+  ["Accountant's clients", ["David Otieno", "Amina Hassan", "John Kiptoo", "Lucy Chebet", "Samuel Mutua"]],
+  ["Cyber café customers", ["Kevin Omondi", "Mercy Atieno", "Ali Yusuf", "Joy Wambui", "Dennis Kibet"]],
+] as const;
+const nilStages = ["Link PINs", "Verify taxpayer", "Check obligation", "Check income", "File nil returns", "Receipts"];
+// Which linked PIN fails which check
+const noObligation = 4;
+const hasIncome = 3;
+
+function NilReturnDemo() {
+  const [{ account, phase, linked }, setRun] = useState({ account: 0, phase: 0, linked: 0 });
+  const [visible, setVisible] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setRun({ account: 0, phase: 5, linked: 5 });
+      return;
+    }
+    const observer = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { threshold: 0.2 });
+    if (ref.current) observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    const t = setTimeout(() => {
+      if (phase === 0 && linked < 5) setRun({ account, phase, linked: linked + 1 });
+      else if (phase < 5) setRun({ account, phase: phase + 1, linked });
+      else setRun({ account: (account + 1) % nilAccounts.length, phase: 0, linked: 0 });
+    }, phase === 0 ? 900 : phase === 5 ? 5500 : 2800);
+    return () => clearTimeout(t);
+  }, [account, phase, linked, visible]);
+
+  const people = nilAccounts[account][1];
+  const status = (i: number) => {
+    if (i === noObligation && phase >= 2) return ["No obligation", "#b45309"];
+    if (i === hasIncome && phase >= 3) return ["Has income", "#b45309"];
+    const label = ["Linked", "✓ Verified", "✓ Active", "✓ No income", "✓ Filed", "✓ Receipt sent"][phase];
+    return [label, phase === 0 ? "#62626a" : "#15803d"];
+  };
+  const details = [
+    [["PINs linked", `${linked} of 5`], ["Owner permission", "✓ Recorded for each PIN"]],
+    [["KRA PINs", "✓ 5 verified"], ["Names", "✓ Match KRA records"], ["PIN status", "✓ Active"]],
+    [["Income tax obligation", "Checked on all 5"], ["Ready to continue", "4 PINs"], ["Skipped", `${people[noObligation]}: no obligation`]],
+    [["Year of income", "1 Jan – 31 Dec 2026"], ["No taxable income", "3 PINs"], ["Held back", `${people[hasIncome]}: income found`]],
+    [["Nil returns submitted", "✓ 3"], ["Not filed", "2, for review"], ["Deadline", "30 Apr 2027"]],
+    [["Receipts", "✓ Sent by WhatsApp and email"], ["Needs action", "2 account alerts"], ["Next year", "Checks run again in Jan 2028"]],
+  ][phase];
+
+  return (
+    <div className="tot" ref={ref}>
+      <div className="tot-bar">
+        <b>Taxflow Live · Yearly nil returns</b>
+        <div className="tot-src">
+          {nilAccounts.map(([name], i) => (
+            <span key={name} className={i === account ? "on" : ""}>{name}</span>
+          ))}
+        </div>
+      </div>
+
+      <div className="tot-steps" style={{ gridTemplateColumns: "repeat(6,1fr)" }}>
+        {nilStages.map((name, i) => (
+          <div key={name} className={`tot-step ${i < phase || phase === 5 ? "done" : i === phase ? "now" : ""}`}>
+            <i>{i < phase || phase === 5 ? "✓" : i + 1}</i>
+            {name}
+          </div>
+        ))}
+      </div>
+
+      <div className="tot-body">
+        <div className="tot-box">
+          <h4>Linked KRA PINs</h4>
+          {people.slice(0, linked).map((name, i) => {
+            const [label, color] = status(i);
+            return (
+              <div className="tot-sale" key={name}>
+                <span className="tot-av">{name.split(" ").map((w) => w[0]).join("")}</span>
+                <div>
+                  {name}
+                  <small>A00••••{i + 1}Z</small>
+                </div>
+                <b style={{ color, fontSize: 13 }}>{label}</b>
+              </div>
+            );
+          })}
+        </div>
+        <div className="tot-wire">
+          {visible && <span key={`${account}-${phase}-${linked}`} />}
+        </div>
+        <div className="tot-box">
+          <h4>Taxflow Tax Engine<small>{nilStages[phase]}</small></h4>
+          <div className="tot-view" key={`${account}-${phase}`}>
+            {details.map(([label, value], i) => (
+              <div className="tot-line" key={label} style={{ animationDelay: `${i * 0.4}s` }}>
+                <span>{label}</span>
+                <b style={{ whiteSpace: "normal" }}>{value}</b>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function Page() {
+  // Fade each block up once as it scrolls into view.
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const items = document.querySelectorAll<HTMLElement>(
+      ".hero > div > *, .wf, .comm, .sec > h2, .sec > p, .sec > div > h2, .sec > div > p, .sec > div > ul, .sec > div > a.btn, .group, .three > div, .date, .safe > div, .how > div, .tot, .cta",
+    );
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries
+          .filter((e) => e.isIntersecting)
+          .forEach((e, i) => {
+            const el = e.target as HTMLElement;
+            observer.unobserve(el);
+            el.style.opacity = "";
+            el.animate(
+              [{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }],
+              { duration: 600, delay: i * 90, easing: "cubic-bezier(.2,.7,.2,1)", fill: "backwards" },
+            );
+          });
+      },
+      { rootMargin: "0px 0px -8% 0px" },
+    );
+    items.forEach((el) => {
+      el.style.opacity = "0";
+      observer.observe(el);
+    });
+    return () => {
+      observer.disconnect();
+      items.forEach((el) => (el.style.opacity = ""));
+    };
+  }, []);
+
+  return (
+    <div className={`tf ${inter.className}`}>
+      <title>Taxflow – KRA tax tools and automation</title>
+      <style dangerouslySetInnerHTML={{ __html: css }} />
+
+      <Header />
+
+      <main className="w">
+        <section className="hero">
+          <div>
+            <h1>
+              Making everyday tax tasks easier through smart automation.
+            </h1>
+            <p className="muted">Automate your tax processes with TaxFlow Africa. Start with our free tools.</p>
+            <div className="row">
+              <a href="#" className="btn dark">Automate my taxes</a>
+              <a href="#tools" className="btn line">Try free tax tools</a>
+            </div>
+          </div>
+        </section>
+
+        <Workflows />
+
+        <div className="comm" aria-label="Our growing community">
+          <span className="comm-label">OUR GROWING COMMUNITY</span>
+          <div className="comm-track-wrap">
+            <div className="comm-track">
+              {[0, 1].map((dup) => (
+                <div key={dup} className="comm-group" aria-hidden={dup === 1}>
+                  {community.map((name) => (
+                    <span key={name} className="comm-item">{name}</span>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <section className="sec" id="tools">
+          <h2>Tax services and tools</h2>
+          <p className="muted sec-sub">Look up your PIN, check compliance and get KRA certificates.</p>
+          <div className="groups">
+            {toolGroups.map((group) => (
+              <div key={group.heading} className="group">
+                <h3>{group.heading}</h3>
+                {group.tools.map((tool) => (
+                  <a key={tool.title} href="#" className={tool.featured ? "tool featured" : "tool"}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d={tool.icon} />
+                    </svg>
+                    <span className="tool-info">
+                      <span className="tool-title">
+                        {tool.title}
+                        {tool.free && <span className="free">Free</span>}
+                      </span>
+                      <span className="tool-text">{tool.text}</span>
+                      <span className="tool-action">{tool.action} →</span>
+                    </span>
+                  </a>
+                ))}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="sec" id="turnover">
+          <h2>Automate your turnover tax filings</h2>
+          <p className="muted sec-sub">Connect your sales records or upload your sales data. Taxflow tracks your sales, calculates your turnover tax, prepares and files your return, and automatically delivers your Payment Registration Number (PRN).</p>
+          <TurnoverDemo />
+        </section>
+
+        <section className="sec nil-side" id="nil-returns">
+          <div>
+          <h2>Nil returns for up to 5 KRA PINs</h2>
+          <p className="muted sec-sub">Link your family or clients to one Taxflow account. Every year, Taxflow checks each taxpayer and files a nil return only for those who qualify.</p>
+          <p className="muted">Manage returns for your parents, partner, children with their own KRA PINs, or your clients, without logging in to iTax for each person.</p>
+          <ul className="nil-points">
+            <li><b>Link once.</b> Add up to 5 KRA PINs, each with the owner's permission.</li>
+            <li><b>Checked before filing.</b> Taxflow verifies the PIN, the taxpayer name, the income tax obligation and any income.</li>
+            <li><b>Filed on time.</b> Nil returns for 2026 are due by 30 April 2027.</li>
+            <li><b>Kept informed.</b> Get receipts by WhatsApp or email, and an alert when a PIN needs your attention.</li>
+          </ul>
+          <a href="#" className="btn dark">Link your KRA PINs</a>
+          </div>
+          <NilReturnDemo />
+        </section>
+
+        <section className="sec">
+          <h2>From idea to running workflow</h2>
+          <div className="three">
+            {steps.map(([title, text]) => (
+              <div key={title}>
+                <h3>{title}</h3>
+                <p className="muted">{text}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="sec">
+          <h2>Key tax dates</h2>
+          {taxDates.map(([date, name, note]) => (
+            <div key={name} className="date">
+              <strong>{date}</strong>
+              <span>{name}</span>
+              <span className="muted">{note}</span>
+            </div>
+          ))}
+        </section>
+
+        <section className="sec">
+          <h2>Careful with your tax, by design</h2>
+          <p className="muted sec-sub">Checks and records built into every filing.</p>
+          <div className="safe">
+            {safeguards.map(([title, text, icon]) => (
+              <div key={title}>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d={icon} />
+                </svg>
+                <h3>{title}</h3>
+                <p className="muted">{text}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="sec">
+          <h2>Connect, approve, done.</h2>
+          <div className="how">
+            <div>
+              <span className="num">1</span>
+              <h3>Choose a service</h3>
+              <p className="muted">Pick what you need, from turnover tax to nil returns and PIN checks.</p>
+              <div className="mock">
+                {["Turnover tax", "Nil returns", "PIN verification", "Obligation check", "Compliance certificate"].map((name, i) => (
+                  <div key={name} className={i === 0 ? "opt sel" : "opt"}>
+                    <span>{name}</span>
+                    <span>✓</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <span className="num">2</span>
+              <h3>Add your records</h3>
+              <p className="muted">Connect a sales system or upload a file. Taxflow reads your sales.</p>
+              <div className="mock">
+                {[["KRA PIN", "A00000000Z"], ["Source", "Sales system"], ["Period", "December 2026"], ["Send PRN to", "WhatsApp, email"]].map(([label, value]) => (
+                  <div key={label} className="field">
+                    <span>{label}</span>
+                    <code>{value}</code>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <span className="num">3</span>
+              <h3>Taxflow does the rest</h3>
+              <p className="muted">It works out the tax, files after approval and sends your PRN.</p>
+              <div className="mock">
+                {[["Taxpayer details confirmed", "Example · 10:20"], ["Return filed on iTax", "Example · 10:21"], ["PRN generated", "Example · 10:21"], ["PRN sent", "Example · 10:22"]].map(([title, time]) => (
+                  <div key={title} className="done-row">
+                    <i>✓</i>
+                    <span>
+                      {title}
+                      <small>{time}</small>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div className="cta">
+          <div>
+            <h2>Start automating your tax today with Taxflow</h2>
+            <p>Check your PIN, file your returns and receive your PRN from one account.</p>
+          </div>
+          <div className="row">
+            <a href="#" className="btn">Start free</a>
+            <a href="#tools" className="btn ghost">Explore tax tools</a>
+          </div>
+        </div>
+      </main>
+
+      <Footer />
     </div>
   );
 }
