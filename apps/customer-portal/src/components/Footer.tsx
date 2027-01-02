@@ -28,8 +28,7 @@ ${d} .tf a.dark{background:#f2f2f4;color:#111114}
 ${d} .tf .line,${d} .tf .three>div{border-color:#f2f2f4}
 ${d} .tf .hero::before{opacity:.12}
 ${d} .tf .tool:hover{background:#17171c}
-${d} .tf .tool.featured{background:#14243d;border-color:#26436e}
-${d} .tf .cta{background:#1b1b21}
+${d} .tf .tool.featured{background:#211c42;border-color:#3b3270}
 ${d} .tf .tot,${d} .tf .tot-step i,${d} .tf .tot-sale,${d} .tf .tot-prn{background:#17171c}
 ${d} .tf .tot-box{background:#121216}
 ${d} .tf .tot-step.now{color:#fff}
@@ -40,7 +39,7 @@ ${d} .ft .ft-theme button[aria-pressed=true]{background:#2c2c33;border-color:#3f
 `;
 
 const css = `
-.ft{margin-top:112px;border-top:1px solid #eee;padding:56px 0 32px;font-size:14px;line-height:1.5;color:#111114}
+.ft{margin-top:64px;border-top:1px solid #eee;padding:40px 0 24px;font-size:14px;line-height:1.5;color:#111114}
 .ft *{box-sizing:border-box}
 .ft-wrap{max-width:1200px;margin:0 auto;padding:0 24px}
 .ft-cols{display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1fr;gap:32px}
@@ -49,7 +48,7 @@ const css = `
 .ft a{display:block;margin-top:12px;color:#62626a;text-decoration:none}
 .ft a:hover{color:#111114}
 .ft a:focus-visible{outline:2px solid #71717a;outline-offset:2px}
-.ft-base{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin-top:48px;padding-top:24px;border-top:1px solid #eee}
+.ft-base{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin-top:32px;padding-top:20px;border-top:1px solid #eee}
 .ft a.ft-status{display:inline-flex;align-items:center;gap:8px;margin:0;color:#047857}
 .ft-right{display:flex;flex-wrap:wrap;align-items:center;gap:24px}
 .ft-theme{display:flex;padding:2px;border-radius:8px;background:#f4f4f5}
@@ -57,6 +56,7 @@ const css = `
 .ft-theme button[aria-pressed=true]{border-color:#e4e4e7;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06)}
 .ft-theme svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .ft-status::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+@media(max-width:560px){.ft{margin-top:48px}}
 @media(max-width:900px){.ft-cols{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){.ft-cols{grid-template-columns:1fr}}
 `;

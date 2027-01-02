@@ -1,471 +1,466 @@
-import type { Metadata } from "next";
+"use client";
+
+import { Inter } from "next/font/google";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
-import Navbar from "@/components/Navbar";
+import { useEffect, useState } from "react";
+import Footer from "../../components/Footer";
+import Header from "../../components/Header";
 
-export const metadata: Metadata = {
-  title: "Privacy Policy | TaxFlow Africa",
-  description:
-    "How TaxFlow Africa collects, uses, and protects your personal data under the Kenya Data Protection Act, 2019.",
-};
+const inter = Inter({ subsets: ["latin"] });
 
-const container = "mx-auto max-w-7xl px-6 sm:px-10 lg:px-12";
+const sections = [
+  { id: "overview", label: "1. Overview" },
+  { id: "controller", label: "2. Who we are" },
+  { id: "collect", label: "3. What we collect" },
+  { id: "why", label: "4. Why we use it" },
+  { id: "legal-basis", label: "5. Legal basis" },
+  { id: "sharing", label: "6. Who can see it" },
+  { id: "pin-linking", label: "7. KRA PIN linking and consent" },
+  { id: "retention", label: "8. How long we keep it" },
+  { id: "security", label: "9. How we protect it" },
+  { id: "rights", label: "10. Your rights and control" },
+  { id: "cookies", label: "11. Cookies and analytics" },
+  { id: "transfers", label: "12. International transfers" },
+  { id: "children", label: "13. Children" },
+  { id: "changes", label: "14. Changes to this policy" },
+  { id: "contact", label: "15. Contact us" },
+];
+
+const dataTable: [string, string, string, string][] = [
+  ["Account details", "Name, email, phone, workspace details", "To create and secure your account", "Until account deletion"],
+  ["KRA PINs", "PIN, taxpayer name, obligation status", "To verify, link and file on your behalf", "Until you unlink or delete"],
+  ["Sales records", "Sales you connect or upload (POS, eTIMS, CSV/Excel)", "To calculate and file turnover tax", "Until you delete or account closes"],
+  ["Filing records", "Returns, receipts, PRNs, audit logs", "To show what was filed and meet legal duties", "As required by law"],
+  ["Support messages", "Messages you send us by email or WhatsApp", "To answer your questions", "Up to 24 months"],
+  ["Technical data", "IP address, device, browser, usage events", "To keep the service secure and reliable", "Up to 12 months"],
+];
+
+const css = `
+html{scroll-behavior:smooth}body{margin:0}
+.tf{color:#111114;background:#fff;line-height:1.5}
+.tf *{box-sizing:border-box}
+.tf a{color:inherit;text-decoration:none}
+.tf a:focus-visible,.tf button:focus-visible{outline:2px solid #6d4aff;outline-offset:2px}
+.w{max-width:1200px;margin:0 auto;padding:0 24px}
+.tf p{margin:0 0 14px;font-size:15.5px;line-height:1.75;color:#26262e}
+.tf ul,.tf ol{margin:0 0 16px;padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:15.5px;line-height:1.7;color:#26262e}
+.muted{color:#62626a}
+
+/* HERO */
+.hero{position:relative;isolation:isolate;padding:88px 0 56px;border-bottom:1px solid #e6e6ea;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:0;z-index:-1;background-image:linear-gradient(#edf0f6 1px,transparent 1px),linear-gradient(90deg,#edf0f6 1px,transparent 1px);background-size:40px 40px;-webkit-mask-image:radial-gradient(80% 100% at 60% 30%,#000,transparent);mask-image:radial-gradient(80% 100% at 60% 30%,#000,transparent)}
+.hero::after{content:"";position:absolute;right:-140px;top:-140px;width:520px;height:520px;z-index:-1;background:radial-gradient(closest-side,rgba(109,74,255,.14),transparent 70%);pointer-events:none}
+.eyebrow{display:inline-flex;align-items:center;gap:10px;margin-bottom:20px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#4b2fd1}
+.eyebrow::before{content:"";width:24px;height:1px;background:#4b2fd1}
+.hero h1{margin:0;max-width:900px;font-size:clamp(36px,5vw,62px);font-weight:500;line-height:1.06;letter-spacing:-.04em;text-wrap:balance}
+.hero-lead{margin-top:18px;font-size:17px;color:#4b4b55;max-width:640px;line-height:1.65}
+.updated{display:inline-block;margin-top:18px;padding:4px 10px;border:1px solid #e6e6ea;background:#fbfbfd;font-size:12.5px;font-weight:600;color:#62626a}
+
+/* NOTICE */
+.notice{display:flex;flex-wrap:wrap;align-items:flex-start;gap:14px;margin-top:24px;padding:16px 18px;border:1px solid #e6e6ea;background:#fbfbfd;max-width:760px}
+.notice-icon{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#eeeaff}
+.notice-icon svg{width:14px;height:14px;fill:none;stroke:#4b2fd1;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.notice-body{font-size:13.5px;line-height:1.6;color:#3c3c47}
+.notice-body b{font-weight:700;color:#111114}
+
+/* LAYOUT */
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:64px;align-items:start;padding:56px 0 64px}
+.toc{position:sticky;top:96px}
+.toc strong{display:block;margin-bottom:14px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#86868f}
+.toc a{display:block;padding:6px 0 6px 12px;border-left:2px solid #e6e6ea;font-size:13.5px;line-height:1.45;color:#62626a}
+.toc a:hover{color:#111114}
+.toc a.active{border-color:#4b2fd1;color:#111114;font-weight:600}
+
+.legal{max-width:760px}
+.legal section{scroll-margin-top:110px;margin-bottom:44px}
+.legal h2{margin:0 0 14px;font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.25}
+.legal h3{margin:20px 0 10px;font-size:16px;font-weight:600}
+.legal p{font-size:15.5px;color:#26262e}
+.legal a.inline{color:#4b2fd1;font-weight:600;text-decoration:underline}
+.legal .back{display:inline-block;margin-top:4px;font-size:13px;font-weight:600;color:#4b2fd1}
+.legal .back:hover{text-decoration:underline}
+
+/* TABLE */
+.table-wrap{margin:20px 0 8px;border:1px solid #e6e6ea;overflow-x:auto}
+.table{width:100%;border-collapse:collapse;min-width:640px}
+.table th{text-align:left;padding:12px 16px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#62626a;border-bottom:1px solid #e6e6ea;background:#fbfbfd;white-space:nowrap}
+.table td{padding:14px 16px;font-size:14px;line-height:1.6;color:#26262e;border-bottom:1px solid #f0f0f3;vertical-align:top}
+.table tr:last-child td{border-bottom:0}
+.table td:first-child{font-weight:600}
+
+/* CTA */
+.cta-band{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px 40px;margin:0 0 24px;padding:36px 40px;background:linear-gradient(120deg,#15122b 0%,#27184f 55%,#4b2fd1 100%);color:#fff}
+.cta-band h2{margin:0 0 8px;font-size:clamp(20px,2.2vw,26px);font-weight:500;letter-spacing:-.02em}
+.cta-band p{margin:0;color:#d6d1f0;font-size:14.5px;max-width:500px;line-height:1.6}
+.cta-band .row{display:flex;flex-wrap:wrap;gap:12px}
+.cta-band a.btn{display:inline-block;padding:12px 20px;border:1px solid transparent;background:#fff;color:#15122b;font-size:14px;font-weight:600}
+.cta-band a.btn.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.45)}
+
+/* DARK */
+html[data-theme="dark"] .tf{background:#0f0f12;color:#f2f2f4}
+html[data-theme="dark"] .hero,html[data-theme="dark"] .layout,html[data-theme="dark"] .notice,html[data-theme="dark"] .updated,html[data-theme="dark"] .table-wrap,html[data-theme="dark"] .table th{border-color:#2c2c33}
+html[data-theme="dark"] .hero::before{background-image:linear-gradient(#1b1b22 1px,transparent 1px),linear-gradient(90deg,#1b1b22 1px,transparent 1px)}
+html[data-theme="dark"] .hero::after{background:radial-gradient(closest-side,rgba(183,166,255,.14),transparent 70%)}
+html[data-theme="dark"] .hero-lead{color:#b8b8c2}
+html[data-theme="dark"] .eyebrow{color:#b7a6ff}
+html[data-theme="dark"] .eyebrow::before{background:#b7a6ff}
+html[data-theme="dark"] .updated{background:#17171c;color:#a5a5b0}
+html[data-theme="dark"] .notice{background:#17171c}
+html[data-theme="dark"] .notice-icon{background:#1e1a35}
+html[data-theme="dark"] .notice-icon svg{stroke:#b7a6ff}
+html[data-theme="dark"] .notice-body{color:#c8c8d2}
+html[data-theme="dark"] .notice-body b{color:#f2f2f4}
+html[data-theme="dark"] .toc strong{color:#b7a6ff}
+html[data-theme="dark"] .toc a{border-color:#2c2c33;color:#a5a5b0}
+html[data-theme="dark"] .toc a:hover{color:#f2f2f4}
+html[data-theme="dark"] .toc a.active{border-color:#b7a6ff;color:#f2f2f4}
+html[data-theme="dark"] .legal p,html[data-theme="dark"] .legal ul,html[data-theme="dark"] .legal ol{color:#e4e4ec}
+html[data-theme="dark"] .legal a.inline{color:#b7a6ff}
+html[data-theme="dark"] .legal .back{color:#b7a6ff}
+html[data-theme="dark"] .table th{background:#17171c;color:#a5a5b0}
+html[data-theme="dark"] .table td{color:#e4e4ec;border-color:#1e1e26}
+
+/* RESPONSIVE */
+@media(max-width:900px){
+  .hero{padding:64px 0 44px}
+  .layout{grid-template-columns:1fr;gap:32px;padding:40px 0 56px}
+  .toc{position:static;order:-1;padding-bottom:16px;border-bottom:1px solid #e6e6ea}
+  .toc a{display:inline-block;border-left:0;padding:6px 10px;border:1px solid #e6e6ea;margin:0 6px 6px 0}
+  .toc a.active{border-color:#4b2fd1}
+  html[data-theme="dark"] .toc{border-color:#2c2c33}
+}
+@media(max-width:600px){
+  .hero{padding:48px 0 36px}
+  .cta-band{padding:28px 22px}
+}
+`;
 
 export default function PrivacyPage() {
-  const lastUpdated = "October 2026";
+  const [active, setActive] = useState("overview");
+
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        if (visible) setActive(visible.target.id);
+      },
+      { rootMargin: "-20% 0px -70% 0px", threshold: [0, 0.25, 0.5, 0.75, 1] },
+    );
+    document.querySelectorAll(".legal section").forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <>
-      <Navbar />
+    <div className={`tf ${inter.className}`}>
+      <title>Privacy Policy – Taxflow</title>
+      <meta
+        name="description"
+        content="Taxflow Privacy Policy: what we collect, why we use it, who can see it, how long we keep it, and your rights under the Kenya Data Protection Act, 2019."
+      />
+      <style dangerouslySetInnerHTML={{ __html: css }} />
 
-      <main className="min-h-screen bg-white text-[#102943]">
-        {/* HERO — matched to blog/about format */}
-        <section className="border-b border-slate-100 bg-[#FAFBFD]">
-          <div className={`${container} py-8 sm:py-10`}>
-            <Link
-              href="/"
-              className="inline-flex items-center gap-2 text-xs font-medium text-slate-500 transition-colors hover:text-[#2864F0]"
-            >
-              <ArrowLeft size={14} />
-              Back to TaxFlow
-            </Link>
+      <Header />
 
-            <div className="mt-5 flex flex-wrap items-center gap-3 text-xs text-slate-500">
-              <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-[#102943]">
-                Legal
-              </span>
-              <span>TaxFlow Africa</span>
-              <span>·</span>
-              <span>Last updated: {lastUpdated}</span>
+      <main className="w">
+        {/* HERO */}
+        <section className="hero">
+          <span className="eyebrow">Legal</span>
+          <h1>Privacy Policy.</h1>
+          <p className="hero-lead">
+            Your data, handled with care. This policy explains what we collect, why we use it,
+            who can see it, and how you stay in control.
+          </p>
+          <span className="updated">Last updated: 12 January 2027</span>
+
+          <div className="notice" role="note" aria-label="Taxflow is not KRA">
+            <span className="notice-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 8v5M12 16h.01M12 3a9 9 0 100 18 9 9 0 000-18z" />
+              </svg>
+            </span>
+            <div className="notice-body">
+              <b>Taxflow is not KRA.</b> We are an independent technology company. We process data
+              in line with the Kenya Data Protection Act, 2019, and we never ask for your KRA
+              iTax password or one-time codes.
             </div>
-
-            <h1 className="mt-4 max-w-4xl text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
-              <span className="block text-[#102943]">Privacy Policy.</span>
-              <span className="block text-slate-400">
-                How we collect, use, and protect
-              </span>
-              <span className="block text-slate-400">
-                your personal data in Kenya.
-              </span>
-            </h1>
-
-            <p className="mt-4 max-w-3xl text-base leading-7 text-slate-600">
-              How TaxFlow Africa collects, uses, and protects your personal
-              data under the Kenya Data Protection Act, 2019.
-            </p>
           </div>
         </section>
 
-        {/* DOCUMENT BODY */}
-        <section className="pt-8 pb-12 sm:pt-10 sm:pb-16">
-          <div className={`${container} grid gap-10 lg:grid-cols-[1fr_280px] lg:gap-16`}>
-            {/* Main Content */}
-            <article className="max-w-3xl">
-              {/* Intro */}
-              <div className="space-y-4 text-base leading-7 text-slate-700">
-                <p>
-                  TaxFlow Africa (operated by Xeco Developers under the Ushuru
-                  Mashinani initiative) is committed to protecting your personal
-                  data. This policy explains what we collect, why we collect
-                  it, how we keep it safe, and the rights you have under the
-                  Kenya Data Protection Act, 2019.
-                </p>
-                <p>
-                  We keep this simple because our service is simple: we retrieve
-                  your KRA PIN using your National ID or Passport Number, and —
-                  only if you opt in — we send you email updates about new
-                  services.
-                </p>
-              </div>
+        {/* LAYOUT */}
+        <div className="layout">
+          <nav className="toc" aria-label="Table of contents">
+            <strong>On this page</strong>
+            {sections.map((s) => (
+              <a
+                key={s.id}
+                href={`#${s.id}`}
+                className={active === s.id ? "active" : ""}
+                aria-current={active === s.id ? "true" : undefined}
+              >
+                {s.label}
+              </a>
+            ))}
+          </nav>
 
-              {/* 1. Information We Collect */}
-              <div className="mt-10 border-t border-slate-100 pt-8">
-                <h2 className="text-xl font-semibold tracking-tight text-[#102943] sm:text-2xl">
-                  1. Information we collect
-                </h2>
+          <div className="legal">
+            <section id="overview">
+              <h2>1. Overview</h2>
+              <p>
+                This Privacy Policy explains how Taxflow (&ldquo;we&rdquo;, &ldquo;us&rdquo;,
+                &ldquo;our&rdquo;) collects, uses, shares, and protects personal data when you use
+                taxflow.co.ke, our free KRA tools, and our filing automation.
+              </p>
+              <p>
+                We process personal data in accordance with the Kenya Data Protection Act, 2019
+                (&ldquo;DPA 2019&rdquo;). If you have questions, contact{" "}
+                <a className="inline" href="mailto:privacy@taxflow.co.ke">
+                  privacy@taxflow.co.ke
+                </a>
+                .
+              </p>
+            </section>
 
-                <h3 className="mt-5 text-base font-semibold text-[#102943]">
-                  Identification data
-                </h3>
-                <p className="mt-2 text-sm leading-7 text-slate-600 sm:text-base">
-                  When you use our KRA PIN retrieval service, we collect your
-                  National ID or Passport Number. This is required to look up
-                  your KRA PIN from the Kenya Revenue Authority on your behalf.
-                  It is used solely for that purpose and is not stored on our
-                  servers after your request is complete.
-                </p>
-
-                <h3 className="mt-5 text-base font-semibold text-[#102943]">
-                  Email address (optional)
-                </h3>
-                <p className="mt-2 text-sm leading-7 text-slate-600 sm:text-base">
-                  If — and only if — you tick the &ldquo;Update me when other
-                  services are live&rdquo; box, we collect your email address to
-                  send you occasional service updates. This is completely
-                  optional. If you do not opt in, we do not collect or store
-                  your email.
-                </p>
-
-                <h3 className="mt-5 text-base font-semibold text-[#102943]">
-                  Technical data
-                </h3>
-                <p className="mt-2 text-sm leading-7 text-slate-600 sm:text-base">
-                  We automatically log your IP address, browser type, and basic
-                  request metadata for security, fraud prevention, and debugging
-                  purposes. This data is retained for a limited period and is
-                  not linked to your identity.
-                </p>
-
-                <h3 className="mt-5 text-base font-semibold text-[#102943]">
-                  What we do not collect:
-                </h3>
-                <ul className="mt-3 space-y-2">
-                  {[
-                    "KYC photos, selfies, or biometric data.",
-                    "Business registration or KYB documents.",
-                    "Your iTax password or any KRA account credentials.",
-                  ].map((item) => (
-                    <li
-                      key={item}
-                      className="flex items-start gap-2.5 text-sm leading-7 text-slate-600 sm:text-base"
-                    >
-                      <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#2864F0]" />
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* 2. How We Use Your Data */}
-              <div className="mt-10 border-t border-slate-100 pt-8">
-                <h2 className="text-xl font-semibold tracking-tight text-[#102943] sm:text-2xl">
-                  2. How we use your data
-                </h2>
-                <ul className="mt-4 space-y-3">
-                  {[
-                    {
-                      label: "Service delivery",
-                      text: "to retrieve your KRA PIN from the Kenya Revenue Authority using your ID or Passport Number.",
-                    },
-                    {
-                      label: "Service updates (opt-in only)",
-                      text: "to email you when new services are launched, if you have chosen to receive them.",
-                    },
-                    {
-                      label: "Security and fraud prevention",
-                      text: "to detect abuse, suspicious activity, or unauthorized access to our platform.",
-                    },
-                    {
-                      label: "Legal compliance",
-                      text: "to meet our obligations under the Kenya Data Protection Act, 2019 and other applicable Kenyan law.",
-                    },
-                  ].map((item) => (
-                    <li
-                      key={item.label}
-                      className="flex items-start gap-2.5 text-sm leading-7 text-slate-600 sm:text-base"
-                    >
-                      <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#2864F0]" />
-                      <span>
-                        <span className="font-semibold text-[#102943]">
-                          {item.label}
-                        </span>{" "}
-                        — {item.text}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* 3. Data Sharing */}
-              <div className="mt-10 border-t border-slate-100 pt-8">
-                <h2 className="text-xl font-semibold tracking-tight text-[#102943] sm:text-2xl">
-                  3. Data sharing and third parties
-                </h2>
-                <p className="mt-4 text-sm leading-7 text-slate-600 sm:text-base">
-                  We share the minimum data necessary to deliver the service.
-                  Specifically:
-                </p>
-                <ul className="mt-4 space-y-3">
-                  {[
-                    {
-                      label: "Kenya Revenue Authority (KRA)",
-                      text: "your ID or Passport Number is transmitted to KRA to retrieve your PIN. This is inherent to the service.",
-                    },
-                    {
-                      label: "Xeco Group",
-                      text: "our parent infrastructure, which provides the notification engine used for service updates (opt-in only).",
-                    },
-                    {
-                      label: "Legal disclosures",
-                      text: "we may disclose data if required by law, court order, or a competent regulatory authority acting under lawful authority.",
-                    },
-                  ].map((item) => (
-                    <li
-                      key={item.label}
-                      className="flex items-start gap-2.5 text-sm leading-7 text-slate-600 sm:text-base"
-                    >
-                      <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#2864F0]" />
-                      <span>
-                        <span className="font-semibold text-[#102943]">
-                          {item.label}
-                        </span>{" "}
-                        — {item.text}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-
-                <p className="mt-6 text-sm font-semibold text-[#102943] sm:text-base">
-                  We never sell your data.
-                </p>
-                <p className="mt-2 text-sm leading-7 text-slate-600 sm:text-base">
-                  We do not sell, rent, or trade your personal data to
-                  advertisers, data brokers, or any third party for commercial
-                  purposes.
-                </p>
-              </div>
-
-              {/* 4. Data Retention */}
-              <div className="mt-10 border-t border-slate-100 pt-8">
-                <h2 className="text-xl font-semibold tracking-tight text-[#102943] sm:text-2xl">
-                  4. Data retention
-                </h2>
-                <ul className="mt-4 space-y-3">
-                  {[
-                    {
-                      label: "Your ID / Passport Number",
-                      text: "discarded immediately after your KRA PIN request is processed. Not stored.",
-                    },
-                    {
-                      label: "Your email address",
-                      text: "retained only while you remain subscribed to service updates. Deleted upon your request or if you unsubscribe.",
-                    },
-                    {
-                      label: "Technical logs",
-                      text: "retained for a limited period (typically up to 90 days) for security and debugging, then automatically purged.",
-                    },
-                  ].map((item) => (
-                    <li
-                      key={item.label}
-                      className="flex items-start gap-2.5 text-sm leading-7 text-slate-600 sm:text-base"
-                    >
-                      <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#2864F0]" />
-                      <span>
-                        <span className="font-semibold text-[#102943]">
-                          {item.label}
-                        </span>{" "}
-                        — {item.text}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* 5. Your Rights */}
-              <div className="mt-10 border-t border-slate-100 pt-8">
-                <h2 className="text-xl font-semibold tracking-tight text-[#102943] sm:text-2xl">
-                  5. Your rights
-                </h2>
-                <p className="mt-4 text-sm leading-7 text-slate-600 sm:text-base">
-                  Under the Data Protection Act, 2019, you have the right to:
-                </p>
-                <ul className="mt-4 space-y-3">
-                  {[
-                    {
-                      label: "Access",
-                      text: "know what personal data we hold about you.",
-                    },
-                    {
-                      label: "Correction",
-                      text: "request that inaccurate data be corrected.",
-                    },
-                    {
-                      label: "Deletion",
-                      text: "request deletion of your personal data.",
-                    },
-                    {
-                      label: "Withdraw consent",
-                      text: "unsubscribe from service updates at any time.",
-                    },
-                    {
-                      label: "Complain",
-                      text: "lodge a complaint with the Office of the Data Protection Commissioner (ODPC).",
-                    },
-                  ].map((item) => (
-                    <li
-                      key={item.label}
-                      className="flex items-start gap-2.5 text-sm leading-7 text-slate-600 sm:text-base"
-                    >
-                      <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#2864F0]" />
-                      <span>
-                        <span className="font-semibold text-[#102943]">
-                          {item.label}
-                        </span>{" "}
-                        — {item.text}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-4 text-sm leading-7 text-slate-600 sm:text-base">
-                  To exercise any of these rights, email our Data Protection
-                  Officer at{" "}
-                  <a
-                    href="mailto:dpo@taxflow.africa"
-                    className="font-medium text-[#2864F0] hover:underline"
-                  >
-                    dpo@taxflow.africa
-                  </a>
-                  . We respond to all requests within 30 days.
-                </p>
-              </div>
-
-              {/* 6. How We Protect */}
-              <div className="mt-10 border-t border-slate-100 pt-8">
-                <h2 className="text-xl font-semibold tracking-tight text-[#102943] sm:text-2xl">
-                  6. How we protect your data
-                </h2>
-                <ul className="mt-4 space-y-3">
-                  {[
-                    {
-                      label: "Encryption in transit",
-                      text: "all data is transmitted over HTTPS (TLS 1.2 or higher).",
-                    },
-                    {
-                      label: "Restricted access",
-                      text: "access to production systems is limited to authorized personnel under role-based controls.",
-                    },
-                    {
-                      label: "Breach notification",
-                      text: "in the event of a data breach that poses a risk to your rights, we will notify affected users and the ODPC within 72 hours of discovery, in line with the Act.",
-                    },
-                    {
-                      label: "No third-party tracking",
-                      text: "we do not use advertising trackers, fingerprinting, or analytics that profile you across other websites.",
-                    },
-                  ].map((item) => (
-                    <li
-                      key={item.label}
-                      className="flex items-start gap-2.5 text-sm leading-7 text-slate-600 sm:text-base"
-                    >
-                      <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#2864F0]" />
-                      <span>
-                        <span className="font-semibold text-[#102943]">
-                          {item.label}
-                        </span>{" "}
-                        — {item.text}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* 7. Contact */}
-              <div className="mt-10 border-t border-slate-100 pt-8">
-                <h2 className="text-xl font-semibold tracking-tight text-[#102943] sm:text-2xl">
-                  7. Contact us
-                </h2>
-                <p className="mt-4 text-sm leading-7 text-slate-600 sm:text-base">
-                  For privacy-related queries or to exercise your rights:
-                </p>
-                <div className="mt-4 space-y-2 text-sm leading-7 text-slate-600 sm:text-base">
-                  <div>
-                    <span className="font-semibold text-[#102943]">
-                      Data Protection Officer:{" "}
-                    </span>
-                    <a
-                      href="mailto:dpo@taxflow.africa"
-                      className="font-medium text-[#2864F0] hover:underline"
-                    >
-                      dpo@taxflow.africa
-                    </a>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-[#102943]">
-                      General support:{" "}
-                    </span>
-                    <a
-                      href="mailto:support@taxflow.africa"
-                      className="font-medium text-[#2864F0] hover:underline"
-                    >
-                      support@taxflow.africa
-                    </a>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-[#102943]">
-                      Operator:{" "}
-                    </span>
-                    Xeco Developers, Kenya
-                  </div>
-                </div>
-              </div>
-
-              {/* Footer note */}
-              <div className="mt-10 rounded-lg border border-slate-800/15 bg-[#FAFBFD] p-6 sm:p-8">
-                <p className="text-sm leading-7 text-slate-600">
-                  If you are not satisfied with how we have handled your data,
-                  you have the right to lodge a complaint with the{" "}
-                  <span className="font-semibold text-[#102943]">
-                    Office of the Data Protection Commissioner (ODPC)
-                  </span>
-                  , Kenya. Visit{" "}
-                  <a
-                    href="https://www.odpc.go.ke"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-medium text-[#2864F0] hover:underline"
-                  >
-                    odpc.go.ke
-                  </a>{" "}
-                  for more information.
-                </p>
-                <p className="mt-3 text-xs leading-6 text-slate-500">
-                  This policy may be updated from time to time. The &ldquo;Last
-                  updated&rdquo; date at the top reflects the most recent
-                  revision.
-                </p>
-              </div>
-
-              {/* Back link */}
-              <div className="mt-8">
-                <Link
-                  href="/"
-                  className="inline-flex items-center gap-2 text-sm font-medium text-[#102943] transition-colors hover:text-[#2864F0]"
+            <section id="controller">
+              <h2>2. Who we are</h2>
+              <p>
+                Taxflow is the data controller for personal data processed through the platform.
+                Taxflow is an independent technology company and is not the Kenya Revenue
+                Authority (KRA) or a government agency.
+              </p>
+              <p>
+                Official KRA services, including final tax records and PIN registration, are
+                provided by KRA at{" "}
+                <a
+                  className="inline"
+                  href="https://itax.kra.go.ke"
+                  target="_blank"
+                  rel="noopener noreferrer"
                 >
-                  <ArrowLeft size={15} />
-                  Back to TaxFlow Africa
-                </Link>
-              </div>
-            </article>
+                  itax.kra.go.ke
+                </a>
+                .
+              </p>
+            </section>
 
-            {/* Sidebar */}
-            <aside className="lg:sticky lg:top-24 lg:self-start">
-              <nav className="rounded-lg border border-slate-800/15 bg-white p-6">
-                <p className="text-xs font-medium text-slate-500">Contents</p>
-                <ol className="mt-4 space-y-3 text-sm">
-                  {[
-                    { id: "collect", label: "1. Information we collect" },
-                    { id: "use", label: "2. How we use your data" },
-                    { id: "sharing", label: "3. Data sharing and third parties" },
-                    { id: "retention", label: "4. Data retention" },
-                    { id: "rights", label: "5. Your rights" },
-                    { id: "protect", label: "6. How we protect your data" },
-                    { id: "contact", label: "7. Contact us" },
-                  ].map((item) => (
-                    <li key={item.id}>
-                      <a
-                        href={`#${item.id}`}
-                        className="block text-slate-600 transition-colors hover:text-[#2864F0]"
-                      >
-                        {item.label}
-                      </a>
-                    </li>
-                  ))}
-                </ol>
-              </nav>
-            </aside>
+            <section id="collect">
+              <h2>3. What we collect</h2>
+              <p>We collect the following categories of data:</p>
+              <ul>
+                <li>Account details such as name, email address, and phone number.</li>
+                <li>KRA PINs you link, along with the taxpayer name and obligation status.</li>
+                <li>Sales records you connect or upload, including from a POS, eTIMS, or a CSV/Excel file.</li>
+                <li>Filing records, receipts, PRNs, and audit logs.</li>
+                <li>Support messages you send us by email or WhatsApp.</li>
+                <li>Technical data such as IP address, device, browser, and usage events.</li>
+              </ul>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Data</th>
+                      <th>Examples</th>
+                      <th>Why we use it</th>
+                      <th>How long we keep it</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dataTable.map(([data, examples, purpose, retention]) => (
+                      <tr key={data}>
+                        <td>{data}</td>
+                        <td>{examples}</td>
+                        <td>{purpose}</td>
+                        <td>{retention}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section id="why">
+              <h2>4. Why we use it</h2>
+              <p>We use personal data to:</p>
+              <ul>
+                <li>run the tax services you ask for, such as checks, filing, and receipts;</li>
+                <li>verify PINs, obligations, and records before filing;</li>
+                <li>link KRA PINs only with the owner&apos;s permission;</li>
+                <li>send you receipts and alerts by WhatsApp or email;</li>
+                <li>keep the service secure, prevent abuse, and fix issues; and</li>
+                <li>meet legal, accounting, and compliance duties.</li>
+              </ul>
+            </section>
+
+            <section id="legal-basis">
+              <h2>5. Legal basis</h2>
+              <p>Under the DPA 2019, we rely on:</p>
+              <ul>
+                <li>your consent when you link a KRA PIN or submit a tool form;</li>
+                <li>performance of a contract when we provide a service you requested;</li>
+                <li>legal obligations, such as tax and record-keeping requirements; and</li>
+                <li>legitimate interests, such as securing the platform and preventing abuse.</li>
+              </ul>
+            </section>
+
+            <section id="sharing">
+              <h2>6. Who can see it</h2>
+              <p>
+                We do not sell personal data. Access is limited to:
+              </p>
+              <ul>
+                <li>you, and the people you choose to give access, such as your accountant;</li>
+                <li>our staff and contractors who need access to run and support the service;</li>
+                <li>service providers who process data on our behalf, under contract; and</li>
+                <li>KRA, when we submit a filing or check you requested.</li>
+              </ul>
+              <p>
+                We may also disclose data where required by law, court order, or a lawful request
+                from a competent authority.
+              </p>
+            </section>
+
+            <section id="pin-linking">
+              <h2>7. KRA PIN linking and consent</h2>
+              <p>
+                A KRA PIN is linked only with the permission of the person it belongs to. When you
+                link a PIN, we record that consent. You or the PIN owner can ask us to unlink the
+                PIN at any time by contacting{" "}
+                <a className="inline" href="mailto:privacy@taxflow.co.ke">
+                  privacy@taxflow.co.ke
+                </a>
+                .
+              </p>
+              <p>
+                Where a PIN is linked for a family member or client, the account holder confirms
+                they have the owner&apos;s explicit authorisation.
+              </p>
+            </section>
+
+            <section id="retention">
+              <h2>8. How long we keep it</h2>
+              <p>
+                We keep personal data only as long as needed to provide the service and meet legal
+                duties. When you unlink a PIN or close your account, we delete or anonymise data
+                that is no longer needed, while retaining records we must keep by law.
+              </p>
+            </section>
+
+            <section id="security">
+              <h2>9. How we protect it</h2>
+              <p>
+                We use administrative, technical, and physical safeguards to protect personal data.
+                This includes access controls, encryption where appropriate, logging, and secure
+                handling of API credentials.
+              </p>
+              <p>
+                We never ask for your KRA iTax password or one-time codes. Do not share them with
+                anyone, including support.
+              </p>
+            </section>
+
+            <section id="rights">
+              <h2>10. Your rights and control</h2>
+              <p>Under the DPA 2019, you may:</p>
+              <ul>
+                <li>ask to see the personal data we hold about you;</li>
+                <li>ask us to correct inaccurate or incomplete data;</li>
+                <li>ask us to delete data that is no longer needed;</li>
+                <li>ask us to restrict or object to certain processing;</li>
+                <li>withdraw consent, for example by unlinking a KRA PIN; and</li>
+                <li>lodge a complaint with the Office of the Data Protection Commissioner.</li>
+              </ul>
+              <p>
+                To exercise any of these rights, email{" "}
+                <a className="inline" href="mailto:privacy@taxflow.co.ke">
+                  privacy@taxflow.co.ke
+                </a>
+                . We respond within the timelines required by law.
+              </p>
+            </section>
+
+            <section id="cookies">
+              <h2>11. Cookies and analytics</h2>
+              <p>
+                We use cookies and similar technologies to keep you signed in, remember
+                preferences, and understand how the service is used. You can control cookies
+                through your browser. See our{" "}
+                <Link className="inline" href="/cookies">
+                  Cookie Policy
+                </Link>{" "}
+                for details.
+              </p>
+            </section>
+
+            <section id="transfers">
+              <h2>12. International transfers</h2>
+              <p>
+                Where personal data is processed outside Kenya, we put safeguards in place
+                consistent with the DPA 2019, including contractual protections with our service
+                providers.
+              </p>
+            </section>
+
+            <section id="children">
+              <h2>13. Children</h2>
+              <p>
+                Taxflow is intended for taxpayers and businesses. We do not knowingly collect
+                personal data from children except where a parent or guardian uses the service on
+                their behalf with consent.
+              </p>
+            </section>
+
+            <section id="changes">
+              <h2>14. Changes to this policy</h2>
+              <p>
+                We may update this Privacy Policy from time to time. When we do, we will change
+                the &ldquo;Last updated&rdquo; date and, if the changes are material, notify you
+                by email or in the product.
+              </p>
+            </section>
+
+            <section id="contact">
+              <h2>15. Contact us</h2>
+              <p>
+                For privacy questions or data requests, email{" "}
+                <a className="inline" href="mailto:privacy@taxflow.co.ke">
+                  privacy@taxflow.co.ke
+                </a>
+                . For general support, email{" "}
+                <a className="inline" href="mailto:support@taxflow.co.ke">
+                  support@taxflow.co.ke
+                </a>{" "}
+                or WhatsApp{" "}
+                <a className="inline" href="https://wa.me/254184790476" target="_blank" rel="noopener noreferrer">
+                  +254 184 790476
+                </a>
+                .
+              </p>
+              <a className="back" href="#overview">
+                ↑ Back to top
+              </a>
+            </section>
           </div>
-        </section>
+        </div>
+
+        {/* CTA */}
+        <div className="cta-band">
+          <div>
+            <h2>Need to make a data request?</h2>
+            <p>Email privacy@taxflow.co.ke and we will respond within the timelines required by law.</p>
+          </div>
+          <div className="row">
+            <a href="mailto:privacy@taxflow.co.ke" className="btn">
+              Email privacy@taxflow.co.ke
+            </a>
+            <Link href="/contact" className="btn ghost">
+              Contact us
+            </Link>
+          </div>
+        </div>
       </main>
-    </>
+
+      <Footer />
+    </div>
   );
 }

@@ -1,11 +1,11 @@
-
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import ToolModal, { type ModalTool } from "./ToolModal";
 
 // Replace "#" with actual page addresses.
 const links = [
-  ["Pricing", "#"],
+  ["Pricing", "/pricing"],
 ];
 
 // Products dropdown
@@ -28,11 +28,61 @@ const products = [
   },
 ];
 
+// Point these to real blog articles instead of "#"
 const guides = [
-  ["File your nil return by 30 April 2027", "#"],
-  ["How turnover tax works", "#"],
-  ["Getting started with eTIMS", "#"],
+  ["File your nil return by 30 April 2027", "/blog/file-nil-return-30-april-2027"],
+  ["How turnover tax works", "/blog/how-turnover-tax-works-kenya"],
+  ["Getting started with eTIMS", "/blog/getting-started-etims-invoicing"],
 ];
+
+// Map Services dropdown titles to the modal titles / actions / icons used in ToolModal's forms
+const serviceToolMap: Record<string, ModalTool> = {
+  "Nil Returns": {
+    title: "File my returns",
+    action: "File return",
+    icon: "M7 3h7l4 4v14H7zM14 3v4h4M12 18v-7M9 14l3-3 3 3",
+  },
+  "Turnover Tax": {
+    title: "My tax obligations",
+    action: "Check obligations",
+    icon: "M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1",
+  },
+  "Tax Obligations": {
+    title: "My tax obligations",
+    action: "Check obligations",
+    icon: "M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1",
+  },
+  "Tax Exemption": {
+    title: "Tax exemption status",
+    action: "Check exemption",
+    icon: "M12 3a9 9 0 100 18 9 9 0 000-18zM8 12l3 3 5-6",
+  },
+  "Compliance Services": {
+    title: "Verify certificates and invoices",
+    action: "Verify document",
+    icon: "M7 3h7l4 4v14H7zM14 3v4h4M10 14l2 2 3-4",
+  },
+  "KRA PIN Lookup": {
+    title: "Find my KRA PIN",
+    action: "Find PIN",
+    icon: "M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5",
+  },
+  "KRA PIN Verification": {
+    title: "Verify a KRA PIN",
+    action: "Verify PIN",
+    icon: "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4",
+  },
+  "PIN Certificate Request": {
+    title: "Get a PIN certificate",
+    action: "Request certificate",
+    icon: "M12 3v12M7 10l5 5 5-5M4 20h16",
+  },
+  "eTIMS Invoice Verification": {
+    title: "Verify certificates and invoices",
+    action: "Verify document",
+    icon: "M7 3h7l4 4v14H7zM14 3v4h4M10 14l2 2 3-4",
+  },
+};
 
 // Services dropdown
 const services = [
@@ -92,7 +142,7 @@ const integrations = [
     description: "Tools and support for development teams.",
     items: [
       ["Code Examples", "Explore integration examples", "#"],
-      ["API Updates", "Review platform changes and updates", "#"],
+      ["API Updates", "Review platform changes and updates", "/api-updates"],
       ["Developer Support", "Get help with your integration", "#"],
     ],
   },
@@ -135,40 +185,37 @@ const resources = [
     description: "Insights, updates and learning materials.",
     items: [
       ["Blog", "Read tax and technology insights", "/blog"],
-      ["Guides", "Learn how to use TaxFlow services", "#"],
-      ["FAQs", "Find answers to common questions", "#"],
-      ["Changelog", "See the latest platform improvements", "#"],
-      ["API Updates", "Follow developer platform updates", "#"],
+      ["FAQs", "Find answers to common questions", "/faqs"],
+      ["Changelog", "See the latest platform improvements", "/changelog"],
+      ["API Updates", "Follow developer platform updates", "/api-updates"],
     ],
   },
   {
     heading: "Company",
     description: "Learn more about TaxFlow Africa.",
     items: [
-      ["About Us", "Discover our company and mission", "#"],
-      ["Our Partners", "Explore our technology partnerships", "#"],
-      ["Careers", "Explore opportunities to work with us", "#"],
-      ["Contact Us", "Get in touch with our team", "#"],
+      ["About Us", "Discover our company and mission", "/about"],
+      ["Our Partners", "Explore our technology partnerships", "/partners"],
+      ["Careers", "Explore opportunities to work with us", "/careers"],
+      ["Contact Us", "Get in touch with our team", "/contact"],
     ],
   },
   {
     heading: "Legal",
     description: "Policies governing the use of our platform.",
     items: [
-      ["Terms and Conditions", "General terms governing our services", "#"],
-      ["Terms of Service", "Rules for using the TaxFlow platform", "#"],
-      ["Privacy Policy", "Understand how we handle personal data", "#"],
-      ["Cookie Policy", "Learn how we use cookies", "#"],
+      ["Terms and Conditions", "General terms governing our services", "/terms"],
+      ["Terms of Service", "Rules for using the TaxFlow platform", "/terms-of-service"],
+      ["Privacy Policy", "Understand how we handle personal data", "/privacy"],
+      ["Cookie Policy", "Learn how we use cookies", "/cookies"],
     ],
   },
   {
     heading: "Support",
     description: "Assistance, security and service information.",
     items: [
-      ["Help Centre", "Get assistance with TaxFlow", "#"],
-      ["Contact Support", "Speak to our support team", "#"],
-      ["System Status", "Check platform availability", "#"],
-      ["Security", "Learn about our security practices", "#"],
+      ["System Status", "Check platform availability", "/status"],
+      ["Security", "Learn about our security practices", "/security"],
     ],
   },
 ];
@@ -184,14 +231,8 @@ const css = `
   font-size: 14px;
 }
 
-.hd * {
-  box-sizing: border-box;
-}
-
-.hd a {
-  color: inherit;
-  text-decoration: none;
-}
+.hd * { box-sizing: border-box; }
+.hd a { color: inherit; text-decoration: none; }
 
 .hd a:focus-visible,
 .hd button:focus-visible {
@@ -225,11 +266,8 @@ const css = `
   white-space: nowrap;
 }
 
-.hd-links > a:hover {
-  color: #526780;
-}
+.hd-links > a:hover { color: #526780; }
 
-/* Dropdown triggers */
 .hd-drop {
   display: flex;
   align-items: center;
@@ -243,9 +281,7 @@ const css = `
 }
 
 .hd-drop:hover,
-.hd-drop[aria-expanded="true"] {
-  color: #526780;
-}
+.hd-drop[aria-expanded="true"] { color: #526780; }
 
 .hd-drop svg {
   width: 12px;
@@ -256,11 +292,8 @@ const css = `
   transition: transform .2s ease;
 }
 
-.hd-drop[aria-expanded="true"] svg {
-  transform: rotate(180deg);
-}
+.hd-drop[aria-expanded="true"] svg { transform: rotate(180deg); }
 
-/* Centered dropdown panels */
 .hd-panel {
   position: absolute;
   top: 100%;
@@ -274,23 +307,11 @@ const css = `
   box-shadow: 0 12px 30px -12px rgba(15, 23, 42, .18);
 }
 
-.hd-services-panel {
-  width: min(1050px, calc(100vw - 40px));
-}
+.hd-services-panel { width: min(1050px, calc(100vw - 40px)); }
+.hd-integration-panel { width: min(1100px, calc(100vw - 40px)); }
+.hd-etims-panel { width: min(1050px, calc(100vw - 40px)); }
+.hd-resources-panel { width: min(1150px, calc(100vw - 40px)); }
 
-.hd-integration-panel {
-  width: min(1100px, calc(100vw - 40px));
-}
-
-.hd-etims-panel {
-  width: min(1050px, calc(100vw - 40px));
-}
-
-.hd-resources-panel {
-  width: min(1150px, calc(100vw - 40px));
-}
-
-/* Dropdown layouts */
 .hd-grid {
   width: 100%;
   padding: 28px 32px;
@@ -311,7 +332,6 @@ const css = `
   gap: 26px;
 }
 
-/* Dropdown headings */
 .hd-title {
   display: block;
   margin-bottom: 14px;
@@ -331,7 +351,6 @@ const css = `
   white-space: normal;
 }
 
-/* Dropdown items */
 .hd .hd-item {
   display: flex;
   align-items: flex-start;
@@ -342,9 +361,17 @@ const css = `
   white-space: normal;
 }
 
-.hd .hd-item:hover {
-  background: #F1F3F5;
+.hd button.hd-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
 }
+
+.hd .hd-item:hover { background: #F1F3F5; }
 
 .hd-item b {
   display: block;
@@ -362,7 +389,6 @@ const css = `
   margin-top: 2px;
 }
 
-/* Guides column */
 .hd-side {
   border-left: 1px solid #E1E5EA;
   padding-left: 24px;
@@ -376,11 +402,8 @@ const css = `
   color: #344054;
 }
 
-.hd .hd-side a:hover {
-  color: #526780;
-}
+.hd .hd-side a:hover { color: #526780; }
 
-/* Header actions */
 .hd-actions {
   display: flex;
   align-items: center;
@@ -400,9 +423,7 @@ const css = `
   transition: background .2s ease;
 }
 
-.hd .hd-cta:hover {
-  background: #344765;
-}
+.hd .hd-cta:hover { background: #344765; }
 
 .hd-toggle {
   display: none;
@@ -425,20 +446,15 @@ const css = `
   stroke-linecap: round;
 }
 
-.hd-menu {
-  display: none;
-}
+.hd-menu { display: none; }
 
-/* Dark theme */
 html[data-theme="dark"] .hd {
   background: #0F172A;
   color: #F2F4F7;
   border-color: #293548;
 }
 
-html[data-theme="dark"] .hd .hd-logo {
-  color: #F2F4F7;
-}
+html[data-theme="dark"] .hd .hd-logo { color: #F2F4F7; }
 
 html[data-theme="dark"] .hd .hd-cta {
   background: #F2F4F7;
@@ -451,47 +467,26 @@ html[data-theme="dark"] .hd-panel {
   border-color: #293548;
 }
 
-html[data-theme="dark"] .hd-item b {
-  color: #F2F4F7;
-}
+html[data-theme="dark"] .hd-item b { color: #F2F4F7; }
 
 html[data-theme="dark"] .hd-item small,
 html[data-theme="dark"] .hd-description,
-html[data-theme="dark"] .hd-title {
-  color: #A8B3C3;
-}
+html[data-theme="dark"] .hd-title { color: #A8B3C3; }
 
-html[data-theme="dark"] .hd .hd-item:hover {
-  background: #1E293B;
-}
+html[data-theme="dark"] .hd .hd-item:hover { background: #1E293B; }
+html[data-theme="dark"] .hd .hd-side a { color: #D0D5DD; }
+html[data-theme="dark"] .hd .hd-side { border-color: #293548; }
 
-html[data-theme="dark"] .hd .hd-side a {
-  color: #D0D5DD;
-}
-
-html[data-theme="dark"] .hd .hd-side {
-  border-color: #293548;
-}
-
-/* Tablet */
 @media (max-width: 1200px) {
-  .hd-links {
-    gap: 16px;
-  }
-
-  .hd-bar {
-    gap: 12px;
-  }
+  .hd-links { gap: 16px; }
+  .hd-bar { gap: 12px; }
 }
 
-/* Desktop dropdown responsive layout */
 @media (max-width: 1100px) and (min-width: 901px) {
   .hd-services-panel,
   .hd-integration-panel,
   .hd-etims-panel,
-  .hd-resources-panel {
-    width: min(900px, calc(100vw - 40px));
-  }
+  .hd-resources-panel { width: min(900px, calc(100vw - 40px)); }
 
   .hd-services-grid,
   .hd-integration-grid,
@@ -502,19 +497,10 @@ html[data-theme="dark"] .hd .hd-side {
   }
 }
 
-/* Mobile */
 @media (max-width: 900px) {
-  .hd-links {
-    display: none;
-  }
-
-  .hd-toggle {
-    display: grid;
-  }
-
-  .hd-panel {
-    display: none;
-  }
+  .hd-links { display: none; }
+  .hd-toggle { display: grid; }
+  .hd-panel { display: none; }
 
   .hd-menu {
     display: block;
@@ -532,26 +518,17 @@ html[data-theme="dark"] .hd .hd-side {
     border-bottom: 1px solid #F0F1F3;
   }
 
-  html[data-theme="dark"] .hd-menu {
-    background: #0F172A;
-  }
+  html[data-theme="dark"] .hd-menu { background: #0F172A; }
 }
 
 @media (max-width: 560px) {
-  .hd-bar {
-    padding: 0 16px;
-  }
-
-  .hd-actions .hd-signin {
-    display: none;
-  }
+  .hd-bar { padding: 0 16px; }
+  .hd-actions .hd-signin { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .hd-drop svg,
-  .hd .hd-item {
-    transition: none;
-  }
+  .hd .hd-item { transition: none; }
 }
 `;
 
@@ -563,6 +540,9 @@ export default function Header() {
   const [etimsDrop, setEtimsDrop] = useState(false);
   const [resourceDrop, setResourceDrop] = useState(false);
 
+  // Active tool for the self-contained modal
+  const [activeTool, setActiveTool] = useState<ModalTool | null>(null);
+
   const close = () => {
     setOpen(false);
     setDrop(false);
@@ -572,7 +552,6 @@ export default function Header() {
     setResourceDrop(false);
   };
 
-  // Close menus when clicking or tapping outside the header.
   const ref = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -583,392 +562,422 @@ export default function Header() {
     };
 
     document.addEventListener("pointerdown", outside);
-
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-    };
+    return () => document.removeEventListener("pointerdown", outside);
   }, []);
 
   return (
-    <header
-      ref={ref}
-      className="hd"
-      onKeyDown={(e) => e.key === "Escape" && close()}
-      onMouseLeave={() => {
-        setDrop(false);
-        setServiceDrop(false);
-        setIntegrationDrop(false);
-        setEtimsDrop(false);
-        setResourceDrop(false);
-      }}
-      onBlur={(e) =>
-        e.relatedTarget &&
-        !e.currentTarget.contains(e.relatedTarget) &&
-        close()
-      }
-    >
-      <style dangerouslySetInnerHTML={{ __html: css }} />
+    <>
+      <header
+        ref={ref}
+        className="hd"
+        onKeyDown={(e) => e.key === "Escape" && close()}
+        onMouseLeave={() => {
+          setDrop(false);
+          setServiceDrop(false);
+          setIntegrationDrop(false);
+          setEtimsDrop(false);
+          setResourceDrop(false);
+        }}
+        onBlur={(e) =>
+          e.relatedTarget &&
+          !e.currentTarget.contains(e.relatedTarget) &&
+          close()
+        }
+      >
+        <style dangerouslySetInnerHTML={{ __html: css }} />
 
-      <div className="hd-bar">
-        <a href="#" className="hd-logo">
-          Taxflow.
-        </a>
+        <div className="hd-bar">
+          <a href="#" className="hd-logo">
+            Taxflow.
+          </a>
 
-        <nav className="hd-links" aria-label="Main">
-          {/* Products */}
-          <button
-            type="button"
-            className="hd-drop"
-            aria-expanded={drop}
-            onMouseEnter={() => {
-              setDrop(true);
-              setServiceDrop(false);
-              setIntegrationDrop(false);
-              setEtimsDrop(false);
-              setResourceDrop(false);
-            }}
-            onClick={() => {
-              setDrop(!drop);
-              setServiceDrop(false);
-              setIntegrationDrop(false);
-              setEtimsDrop(false);
-              setResourceDrop(false);
-            }}
-          >
-            Products
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 9l7 7 7-7" />
-            </svg>
-          </button>
+          <nav className="hd-links" aria-label="Main">
+            {/* Products */}
+            <button
+              type="button"
+              className="hd-drop"
+              aria-expanded={drop}
+              onMouseEnter={() => {
+                setDrop(true);
+                setServiceDrop(false);
+                setIntegrationDrop(false);
+                setEtimsDrop(false);
+                setResourceDrop(false);
+              }}
+              onClick={() => {
+                setDrop(!drop);
+                setServiceDrop(false);
+                setIntegrationDrop(false);
+                setEtimsDrop(false);
+                setResourceDrop(false);
+              }}
+            >
+              Products
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 9l7 7 7-7" />
+              </svg>
+            </button>
 
-          {/* Services */}
-          <button
-            type="button"
-            className="hd-drop"
-            aria-expanded={serviceDrop}
-            onMouseEnter={() => {
-              setServiceDrop(true);
-              setDrop(false);
-              setIntegrationDrop(false);
-              setEtimsDrop(false);
-              setResourceDrop(false);
-            }}
-            onClick={() => {
-              setServiceDrop(!serviceDrop);
-              setDrop(false);
-              setIntegrationDrop(false);
-              setEtimsDrop(false);
-              setResourceDrop(false);
-            }}
-          >
-            Services
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 9l7 7 7-7" />
-            </svg>
-          </button>
+            {/* Services */}
+            <button
+              type="button"
+              className="hd-drop"
+              aria-expanded={serviceDrop}
+              onMouseEnter={() => {
+                setServiceDrop(true);
+                setDrop(false);
+                setIntegrationDrop(false);
+                setEtimsDrop(false);
+                setResourceDrop(false);
+              }}
+              onClick={() => {
+                setServiceDrop(!serviceDrop);
+                setDrop(false);
+                setIntegrationDrop(false);
+                setEtimsDrop(false);
+                setResourceDrop(false);
+              }}
+            >
+              Services
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 9l7 7 7-7" />
+              </svg>
+            </button>
 
-          {/* Developer Integrations */}
-          <button
-            type="button"
-            className="hd-drop"
-            aria-expanded={integrationDrop}
-            onMouseEnter={() => {
-              setIntegrationDrop(true);
-              setDrop(false);
-              setServiceDrop(false);
-              setEtimsDrop(false);
-              setResourceDrop(false);
-            }}
-            onClick={() => {
-              setIntegrationDrop(!integrationDrop);
-              setDrop(false);
-              setServiceDrop(false);
-              setEtimsDrop(false);
-              setResourceDrop(false);
-            }}
-          >
-            Integrations
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 9l7 7 7-7" />
-            </svg>
-          </button>
+            {/* Developer Integrations */}
+            <button
+              type="button"
+              className="hd-drop"
+              aria-expanded={integrationDrop}
+              onMouseEnter={() => {
+                setIntegrationDrop(true);
+                setDrop(false);
+                setServiceDrop(false);
+                setEtimsDrop(false);
+                setResourceDrop(false);
+              }}
+              onClick={() => {
+                setIntegrationDrop(!integrationDrop);
+                setDrop(false);
+                setServiceDrop(false);
+                setEtimsDrop(false);
+                setResourceDrop(false);
+              }}
+            >
+              Integrations
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 9l7 7 7-7" />
+              </svg>
+            </button>
 
-          {/* eTIMS */}
-          <button
-            type="button"
-            className="hd-drop"
-            aria-expanded={etimsDrop}
-            onMouseEnter={() => {
-              setEtimsDrop(true);
-              setDrop(false);
-              setServiceDrop(false);
-              setIntegrationDrop(false);
-              setResourceDrop(false);
-            }}
-            onClick={() => {
-              setEtimsDrop(!etimsDrop);
-              setDrop(false);
-              setServiceDrop(false);
-              setIntegrationDrop(false);
-              setResourceDrop(false);
-            }}
-          >
-            eTIMS
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 9l7 7 7-7" />
-            </svg>
-          </button>
+            {/* eTIMS */}
+            <button
+              type="button"
+              className="hd-drop"
+              aria-expanded={etimsDrop}
+              onMouseEnter={() => {
+                setEtimsDrop(true);
+                setDrop(false);
+                setServiceDrop(false);
+                setIntegrationDrop(false);
+                setResourceDrop(false);
+              }}
+              onClick={() => {
+                setEtimsDrop(!etimsDrop);
+                setDrop(false);
+                setServiceDrop(false);
+                setIntegrationDrop(false);
+                setResourceDrop(false);
+              }}
+            >
+              eTIMS
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 9l7 7 7-7" />
+              </svg>
+            </button>
 
-          {/* Resources */}
-          <button
-            type="button"
-            className="hd-drop"
-            aria-expanded={resourceDrop}
-            onMouseEnter={() => {
-              setResourceDrop(true);
-              setDrop(false);
-              setServiceDrop(false);
-              setIntegrationDrop(false);
-              setEtimsDrop(false);
-            }}
-            onClick={() => {
-              setResourceDrop(!resourceDrop);
-              setDrop(false);
-              setServiceDrop(false);
-              setIntegrationDrop(false);
-              setEtimsDrop(false);
-            }}
-          >
-            Resources
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 9l7 7 7-7" />
-            </svg>
-          </button>
+            {/* Resources */}
+            <button
+              type="button"
+              className="hd-drop"
+              aria-expanded={resourceDrop}
+              onMouseEnter={() => {
+                setResourceDrop(true);
+                setDrop(false);
+                setServiceDrop(false);
+                setIntegrationDrop(false);
+                setEtimsDrop(false);
+              }}
+              onClick={() => {
+                setResourceDrop(!resourceDrop);
+                setDrop(false);
+                setServiceDrop(false);
+                setIntegrationDrop(false);
+                setEtimsDrop(false);
+              }}
+            >
+              Resources
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 9l7 7 7-7" />
+              </svg>
+            </button>
 
-          {links.map(([name, href]) => (
-            <a key={name} href={href}>
-              {name}
+            {links.map(([name, href]) => (
+              <a key={name} href={href}>
+                {name}
+              </a>
+            ))}
+          </nav>
+
+          <div className="hd-actions">
+            <a href="/signin" className="hd-signin">
+              Sign in
             </a>
-          ))}
-        </nav>
 
-        <div className="hd-actions">
-          <a href="#" className="hd-signin">
-            Sign in
-          </a>
+            <a href="#" className="hd-cta">
+              Get started
+            </a>
 
-          <a href="#" className="hd-cta">
-            Get started
-          </a>
-
-          <button
-            type="button"
-            className="hd-toggle"
-            aria-label="Menu"
-            aria-expanded={open}
-            onClick={() => setOpen(!open)}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d={
-                  open
-                    ? "M6 6l12 12M18 6L6 18"
-                    : "M4 7h16M4 12h16M4 17h16"
-                }
-              />
-            </svg>
-          </button>
+            <button
+              type="button"
+              className="hd-toggle"
+              aria-label="Menu"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d={
+                    open
+                      ? "M6 6l12 12M18 6L6 18"
+                      : "M4 7h16M4 12h16M4 17h16"
+                  }
+                />
+              </svg>
+            </button>
+          </div>
         </div>
-      </div>
 
-      {/* Products panel */}
-      {drop && (
-        <div className="hd-panel">
-          <div className="hd-grid">
-            {products.map((column) => (
-              <div key={column.heading}>
-                <span className="hd-title">{column.heading}</span>
+        {/* Products panel */}
+        {drop && (
+          <div className="hd-panel">
+            <div className="hd-grid">
+              {products.map((column) => (
+                <div key={column.heading}>
+                  <span className="hd-title">{column.heading}</span>
 
-                {column.items.map(([title, text, href]) => (
-                  <a
-                    key={title}
-                    href={href}
-                    className="hd-item"
-                    onClick={close}
-                  >
-                    <span>
-                      <b>{title}</b>
-                      <small>{text}</small>
-                    </span>
+                  {column.items.map(([title, text, href]) => (
+                    <a
+                      key={title}
+                      href={href}
+                      className="hd-item"
+                      onClick={close}
+                    >
+                      <span>
+                        <b>{title}</b>
+                        <small>{text}</small>
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              ))}
+
+              <div className="hd-side">
+                <span className="hd-title">Guides</span>
+                {guides.map(([title, href]) => (
+                  <a key={title} href={href} onClick={close}>
+                    {title}
                   </a>
                 ))}
               </div>
-            ))}
+            </div>
+          </div>
+        )}
 
-            <div className="hd-side">
-              <span className="hd-title">Guides</span>
-              {guides.map(([title, href]) => (
-                <a key={title} href={href} onClick={close}>
-                  {title}
-                </a>
+        {/* Services panel */}
+        {serviceDrop && (
+          <div className="hd-panel hd-services-panel">
+            <div className="hd-grid hd-services-grid">
+              {services.map((category) => (
+                <div key={category.heading}>
+                  <span className="hd-title">{category.heading}</span>
+                  <small className="hd-description">
+                    {category.description}
+                  </small>
+
+                  {category.items.map(([title, text, href]) => {
+                    const mapped = serviceToolMap[title];
+                    if (mapped) {
+                      return (
+                        <button
+                          key={title}
+                          type="button"
+                          className="hd-item"
+                          onClick={() => {
+                            setActiveTool(mapped);
+                            close();
+                          }}
+                        >
+                          <span>
+                            <b>{title}</b>
+                            <small>{text}</small>
+                          </span>
+                        </button>
+                      );
+                    }
+
+                    return (
+                      <a
+                        key={title}
+                        href={href}
+                        className="hd-item"
+                        onClick={close}
+                      >
+                        <span>
+                          <b>{title}</b>
+                          <small>{text}</small>
+                        </span>
+                      </a>
+                    );
+                  })}
+                </div>
               ))}
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Services panel */}
-      {serviceDrop && (
-        <div className="hd-panel hd-services-panel">
-          <div className="hd-grid hd-services-grid">
-            {services.map((category) => (
-              <div key={category.heading}>
-                <span className="hd-title">{category.heading}</span>
-                <small className="hd-description">
-                  {category.description}
-                </small>
+        {/* Integrations panel */}
+        {integrationDrop && (
+          <div className="hd-panel hd-integration-panel">
+            <div className="hd-grid hd-integration-grid">
+              {integrations.map((category) => (
+                <div key={category.heading}>
+                  <span className="hd-title">{category.heading}</span>
+                  <small className="hd-description">
+                    {category.description}
+                  </small>
 
-                {category.items.map(([title, text, href]) => (
-                  <a
-                    key={title}
-                    href={href}
-                    className="hd-item"
-                    onClick={close}
-                  >
-                    <span>
-                      <b>{title}</b>
-                      <small>{text}</small>
-                    </span>
-                  </a>
-                ))}
-              </div>
-            ))}
+                  {category.items.map(([title, text, href]) => (
+                    <a
+                      key={title}
+                      href={href}
+                      className="hd-item"
+                      onClick={close}
+                    >
+                      <span>
+                        <b>{title}</b>
+                        <small>{text}</small>
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Integrations panel */}
-      {integrationDrop && (
-        <div className="hd-panel hd-integration-panel">
-          <div className="hd-grid hd-integration-grid">
-            {integrations.map((category) => (
-              <div key={category.heading}>
-                <span className="hd-title">{category.heading}</span>
-                <small className="hd-description">
-                  {category.description}
-                </small>
+        {/* eTIMS panel */}
+        {etimsDrop && (
+          <div className="hd-panel hd-etims-panel">
+            <div className="hd-grid hd-etims-grid">
+              {etims.map((category) => (
+                <div key={category.heading}>
+                  <span className="hd-title">{category.heading}</span>
+                  <small className="hd-description">
+                    {category.description}
+                  </small>
 
-                {category.items.map(([title, text, href]) => (
-                  <a
-                    key={title}
-                    href={href}
-                    className="hd-item"
-                    onClick={close}
-                  >
-                    <span>
-                      <b>{title}</b>
-                      <small>{text}</small>
-                    </span>
-                  </a>
-                ))}
-              </div>
-            ))}
+                  {category.items.map(([title, text, href]) => (
+                    <a
+                      key={title}
+                      href={href}
+                      className="hd-item"
+                      onClick={close}
+                    >
+                      <span>
+                        <b>{title}</b>
+                        <small>{text}</small>
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* eTIMS panel */}
-      {etimsDrop && (
-        <div className="hd-panel hd-etims-panel">
-          <div className="hd-grid hd-etims-grid">
-            {etims.map((category) => (
-              <div key={category.heading}>
-                <span className="hd-title">{category.heading}</span>
-                <small className="hd-description">
-                  {category.description}
-                </small>
+        {/* Resources panel */}
+        {resourceDrop && (
+          <div className="hd-panel hd-resources-panel">
+            <div className="hd-grid hd-resources-grid">
+              {resources.map((category) => (
+                <div key={category.heading}>
+                  <span className="hd-title">{category.heading}</span>
+                  <small className="hd-description">
+                    {category.description}
+                  </small>
 
-                {category.items.map(([title, text, href]) => (
-                  <a
-                    key={title}
-                    href={href}
-                    className="hd-item"
-                    onClick={close}
-                  >
-                    <span>
-                      <b>{title}</b>
-                      <small>{text}</small>
-                    </span>
-                  </a>
-                ))}
-              </div>
-            ))}
+                  {category.items.map(([title, text, href]) => (
+                    <a
+                      key={title}
+                      href={href}
+                      className="hd-item"
+                      onClick={close}
+                    >
+                      <span>
+                        <b>{title}</b>
+                        <small>{text}</small>
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Resources panel */}
-      {resourceDrop && (
-        <div className="hd-panel hd-resources-panel">
-          <div className="hd-grid hd-resources-grid">
-            {resources.map((category) => (
-              <div key={category.heading}>
-                <span className="hd-title">{category.heading}</span>
-                <small className="hd-description">
-                  {category.description}
-                </small>
-
-                {category.items.map(([title, text, href]) => (
-                  <a
-                    key={title}
-                    href={href}
-                    className="hd-item"
-                    onClick={close}
-                  >
-                    <span>
-                      <b>{title}</b>
-                      <small>{text}</small>
-                    </span>
-                  </a>
-                ))}
-              </div>
+        {/* Mobile menu */}
+        {open && (
+          <nav className="hd-menu" aria-label="Mobile">
+            {[
+              ...products.flatMap((category) =>
+                category.items.map(([title, , href]) => [title, href])
+              ),
+              ...services.flatMap((category) =>
+                category.items.map(([title, , href]) => [title, href])
+              ),
+              ...integrations.flatMap((category) =>
+                category.items.map(([title, , href]) => [title, href])
+              ),
+              ...etims.flatMap((category) =>
+                category.items.map(([title, , href]) => [title, href])
+              ),
+              ...resources.flatMap((category) =>
+                category.items.map(([title, , href]) => [title, href])
+              ),
+              ...links,
+              ["Sign in", "/signin"],
+            ].map(([name, href]) => (
+              <a
+                key={name}
+                href={href}
+                onClick={close}
+              >
+                {name}
+              </a>
             ))}
-          </div>
-        </div>
-      )}
+          </nav>
+        )}
+      </header>
 
-      {/* Mobile menu */}
-      {open && (
-        <nav className="hd-menu" aria-label="Mobile">
-          {[
-            ...products.flatMap((category) =>
-              category.items.map(([title, , href]) => [title, href])
-            ),
-            ...services.flatMap((category) =>
-              category.items.map(([title, , href]) => [title, href])
-            ),
-            ...integrations.flatMap((category) =>
-              category.items.map(([title, , href]) => [title, href])
-            ),
-            ...etims.flatMap((category) =>
-              category.items.map(([title, , href]) => [title, href])
-            ),
-            ...resources.flatMap((category) =>
-              category.items.map(([title, , href]) => [title, href])
-            ),
-            ...links,
-            ["Sign in", "#"],
-          ].map(([name, href]) => (
-            <a
-              key={name}
-              href={href}
-              onClick={close}
-            >
-              {name}
-            </a>
-          ))}
-        </nav>
+      {/* Self-contained modal: opens straight from the Header */}
+      {activeTool && (
+        <ToolModal
+          key={activeTool.title}
+          tool={activeTool}
+          onClose={() => setActiveTool(null)}
+        />
       )}
-    </header>
+    </>
   );
 }

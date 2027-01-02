@@ -1,628 +1,386 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { Inter } from "next/font/google";
 import Link from "next/link";
-import Navbar from "@/components/Navbar";
-import {
-  ArrowRight,
-  ArrowUpRight,
-  Mail,
-  Headset,
-  CreditCard,
-  ShieldCheck,
-  MessageCircle,
-  Ticket,
-  MapPin,
-} from "lucide-react";
+import { useState } from "react";
+import Footer from "../../components/Footer";
+import Header from "../../components/Header";
 
-const contacts = [
+const inter = Inter({ subsets: ["latin"] });
+
+const channels = [
   {
-    icon: Mail,
-    title: "General Enquiries",
+    label: "General support",
     email: "support@taxflow.co.ke",
-    description:
-      "For general questions about TaxFlow, our services, partnerships, pricing and other business enquiries.",
+    text: "Questions about the free KRA tools, filing, PIN linking, or your account.",
+    href: "mailto:support@taxflow.co.ke",
+    response: "Within 1 business day",
   },
   {
-    icon: Headset,
-    title: "Technical Support",
-    email: "support@taxflow.co.ke",
-    description:
-      "Help with your account, KRA PIN services, certificate requests, technical issues and using the platform.",
-  },
-  {
-    icon: CreditCard,
-    title: "Billing & Payments",
+    label: "Billing",
     email: "billing@taxflow.co.ke",
-    description:
-      "For payment confirmations, transaction enquiries, token balances, invoices and billing concerns.",
+    text: "Invoices, plan changes, receipts, and payment issues.",
+    href: "mailto:billing@taxflow.co.ke",
+    response: "Within 1 business day",
   },
   {
-    icon: ShieldCheck,
-    title: "Privacy & Data Protection",
+    label: "Data protection & privacy",
     email: "privacy@taxflow.co.ke",
-    description:
-      "For privacy enquiries, personal data requests and concerns about how information is handled.",
+    text: "Data access, correction, deletion requests, or unlinking a KRA PIN.",
+    href: "mailto:privacy@taxflow.co.ke",
+    response: "Within 3 business days",
   },
 ];
 
-const categories = [
-  "Account & Login",
-  "KRA PIN Services",
-  "Certificate Requests",
-  "Technical Support",
-  "Billing & Payments",
-  "Privacy & Data Protection",
-  "General Enquiry",
-  "Other",
+const topics = [
+  "General support",
+  "Billing",
+  "Data protection & privacy",
+  "Partnerships",
+  "Press & media",
+  "Something else",
 ];
 
-const container = "mx-auto max-w-7xl px-6 sm:px-10 lg:px-12";
+const css = `
+html{scroll-behavior:smooth}body{margin:0}
+.tf{color:#111114;background:#fff;line-height:1.5}
+.tf *{box-sizing:border-box}
+.tf a{color:inherit;text-decoration:none}
+.tf a:focus-visible,.tf button:focus-visible,.tf input:focus-visible,.tf select:focus-visible,.tf textarea:focus-visible{outline:2px solid #6d4aff;outline-offset:2px}
+.w{max-width:1200px;margin:0 auto;padding:0 24px}
+.tf p{margin:0;font-size:16px;line-height:1.75}
+.muted{color:#62626a}
 
-const body = "text-sm leading-6 text-slate-600";
+/* HERO */
+.hero{position:relative;isolation:isolate;padding:96px 0 56px;border-bottom:1px solid #e6e6ea;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:0;z-index:-1;background-image:linear-gradient(#edf0f6 1px,transparent 1px),linear-gradient(90deg,#edf0f6 1px,transparent 1px);background-size:40px 40px;-webkit-mask-image:radial-gradient(80% 100% at 60% 30%,#000,transparent);mask-image:radial-gradient(80% 100% at 60% 30%,#000,transparent)}
+.hero::after{content:"";position:absolute;right:-140px;top:-140px;width:520px;height:520px;z-index:-1;background:radial-gradient(closest-side,rgba(109,74,255,.14),transparent 70%);pointer-events:none}
+.eyebrow{display:inline-flex;align-items:center;gap:10px;margin-bottom:22px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#4b2fd1}
+.eyebrow::before{content:"";width:24px;height:1px;background:#4b2fd1}
+.hero h1{margin:0;max-width:980px;font-size:clamp(38px,5.4vw,68px);font-weight:500;line-height:1.05;letter-spacing:-.04em;text-wrap:balance}
+.hero h1 em{font-style:normal;background:linear-gradient(120deg,#4b2fd1 0%,#6d4aff 60%,#8f7bff 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero-lead{margin-top:20px;font-size:18px;color:#4b4b55;max-width:640px;line-height:1.65}
 
-function ContactCard({
-  icon: Icon,
-  title,
-  email,
-  description,
-}: {
-  icon: typeof Mail;
-  title: string;
-  email: string;
-  description: string;
-}) {
-  return (
-    <article className="group flex h-full flex-col rounded-lg border border-slate-800/15 bg-white p-6 transition-colors hover:border-slate-800/40">
-      <div className="flex items-center gap-3 text-xs text-slate-500">
-        <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-[#102943]">
-          Support
-        </span>
-      </div>
+/* NOTICE */
+.notice{display:flex;flex-wrap:wrap;align-items:flex-start;gap:14px;margin-top:24px;padding:16px 18px;border:1px solid #e6e6ea;background:#fbfbfd;max-width:760px}
+.notice-icon{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#eeeaff}
+.notice-icon svg{width:14px;height:14px;fill:none;stroke:#4b2fd1;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.notice-body{font-size:13.5px;line-height:1.6;color:#3c3c47}
+.notice-body b{font-weight:700;color:#111114}
 
-      <div className="mt-5 flex h-10 w-10 items-center justify-center rounded-lg bg-[#EEF3FF] text-[#2864F0]">
-        <Icon size={19} strokeWidth={1.8} />
-      </div>
+/* CHANNELS */
+.channels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #e6e6ea;border-top:0}
+.channel{padding:28px 26px;border-right:1px solid #e6e6ea;display:flex;flex-direction:column}
+.channel:last-child{border-right:0}
+.channel-label{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#4b2fd1;margin-bottom:14px}
+.channel a.email{display:inline-block;font-size:16px;font-weight:600;letter-spacing:-.01em;color:#111114;word-break:break-word}
+.channel a.email:hover{color:#4b2fd1}
+.channel p{margin-top:10px;font-size:14px;color:#5c5c66;line-height:1.6;flex:1}
+.channel small{display:block;margin-top:14px;font-size:12px;color:#86868f}
 
-      <h3 className="mt-4 text-xl font-semibold leading-snug tracking-tight text-[#102943]">
-        {title}
-      </h3>
-
-      <p className="mt-3 flex-1 text-sm leading-6 text-slate-600">
-        {description}
-      </p>
-
-      <div className="mt-6">
-        <a
-          href={`mailto:${email}?subject=${encodeURIComponent(title)}`}
-          className="inline-flex items-center gap-2 break-all text-sm font-medium text-[#102943] transition-colors group-hover:text-[#2864F0]"
-        >
-          {email}
-          <ArrowUpRight
-            size={15}
-            className="transition-transform group-hover:translate-x-0.5"
-          />
-        </a>
-      </div>
-    </article>
-  );
+/* MAIN GRID */
+.grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(320px,0.9fr);gap:64px;padding:72px 0;border-bottom:1px solid #e6e6ea;align-items:start}
+.form-head{margin-bottom:24px}
+.form-head h2{margin:0 0 8px;font-size:clamp(24px,2.4vw,30px);font-weight:500;letter-spacing:-.025em}
+.form-head p{margin:0;font-size:15px;color:#62626a}
+.form{display:flex;flex-direction:column;gap:16px}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-size:13px;font-weight:600;color:#26262e}
+.field input,.field select,.field textarea{
+  width:100%;padding:12px 14px;border:1px solid #d9d9e0;background:#fff;color:#111114;
+  font:inherit;font-size:15px;border-radius:0;transition:border-color .15s;
 }
+.field input:focus,.field select:focus,.field textarea:focus{border-color:#6d4aff}
+.field textarea{min-height:140px;resize:vertical;line-height:1.6}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.submit{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  padding:13px 22px;border:1px solid #111114;background:#111114;color:#fff;
+  font:inherit;font-size:14px;font-weight:600;cursor:pointer;width:fit-content;
+}
+.submit:hover{background:#27272e}
+.submit:disabled{background:#d4d4dc;border-color:#d4d4dc;cursor:not-allowed}
+.form-status{margin:0;font-size:14px;color:#166534;font-weight:600}
+.form-status.empty{display:none}
 
-function SupportForm() {
-  const [form, setForm] = useState({
-    name: "",
-    email: "",
-    category: "",
-    reference: "",
-    subject: "",
-    message: "",
-  });
+/* SIDE PANEL */
+.side{display:flex;flex-direction:column;gap:24px}
+.side-card{border:1px solid #e6e6ea;padding:24px}
+.side-card h3{margin:0 0 8px;font-size:16px;font-weight:600;letter-spacing:-.01em}
+.side-card p{margin:0;font-size:14px;color:#5c5c66;line-height:1.6}
+.wa-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  margin-top:14px;padding:12px 18px;border:1px solid #25d366;background:#e9f9ef;color:#128c4a;
+  font-size:14px;font-weight:600;
+}
+.wa-btn:hover{background:#dcf4e5}
+.wa-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.hours{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.hours li{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:#26262e}
+.hours li span:last-child{color:#62626a}
 
-  const [submitted, setSubmitted] = useState(false);
+/* CTA */
+.cta-band{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px 40px;margin:0 0 24px;padding:40px 44px;background:linear-gradient(120deg,#15122b 0%,#27184f 55%,#4b2fd1 100%);color:#fff}
+.cta-band h2{margin:0 0 10px;font-size:clamp(22px,2.4vw,28px);font-weight:500;letter-spacing:-.025em}
+.cta-band p{margin:0;color:#d6d1f0;font-size:15px;max-width:520px;line-height:1.6}
+.cta-band .cta-row{display:flex;flex-wrap:wrap;gap:12px}
+.cta-band a.cta-link{display:inline-block;padding:13px 22px;border:1px solid transparent;background:#fff;color:#15122b;font-size:14px;font-weight:600}
+.cta-band a.cta-link.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.45)}
 
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+/* DARK */
+html[data-theme="dark"] .tf{background:#0f0f12;color:#f2f2f4}
+html[data-theme="dark"] .hero,html[data-theme="dark"] .channels,html[data-theme="dark"] .channel,html[data-theme="dark"] .grid,html[data-theme="dark"] .side-card,html[data-theme="dark"] .notice{border-color:#2c2c33}
+html[data-theme="dark"] .hero::before{background-image:linear-gradient(#1b1b22 1px,transparent 1px),linear-gradient(90deg,#1b1b22 1px,transparent 1px)}
+html[data-theme="dark"] .hero::after{background:radial-gradient(closest-side,rgba(183,166,255,.14),transparent 70%)}
+html[data-theme="dark"] .hero-lead{color:#b8b8c2}
+html[data-theme="dark"] .eyebrow,html[data-theme="dark"] .channel-label{color:#b7a6ff}
+html[data-theme="dark"] .eyebrow::before{background:#b7a6ff}
+html[data-theme="dark"] .hero h1 em{background:linear-gradient(120deg,#b7a6ff 0%,#d6c8ff 60%,#f2f2f4 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+html[data-theme="dark"] .notice{background:#17171c}
+html[data-theme="dark"] .notice-icon{background:#1e1a35}
+html[data-theme="dark"] .notice-icon svg{stroke:#b7a6ff}
+html[data-theme="dark"] .notice-body{color:#c8c8d2}
+html[data-theme="dark"] .notice-body b{color:#f2f2f4}
+html[data-theme="dark"] .channel a.email{color:#f2f2f4}
+html[data-theme="dark"] .channel a.email:hover{color:#b7a6ff}
+html[data-theme="dark"] .channel p,html[data-theme="dark"] .side-card p,html[data-theme="dark"] .form-head p{color:#a5a5b0}
+html[data-theme="dark"] .channel small{color:#86868f}
+html[data-theme="dark"] .field label{color:#e4e4ec}
+html[data-theme="dark"] .field input,html[data-theme="dark"] .field select,html[data-theme="dark"] .field textarea{background:#17171c;border-color:#2c2c33;color:#f2f2f4}
+html[data-theme="dark"] .field input:focus,html[data-theme="dark"] .field select:focus,html[data-theme="dark"] .field textarea:focus{border-color:#b7a6ff}
+html[data-theme="dark"] .submit{background:#f2f2f4;border-color:#f2f2f4;color:#111114}
+html[data-theme="dark"] .submit:hover{background:#fff}
+html[data-theme="dark"] .submit:disabled{background:#2c2c33;border-color:#2c2c33;color:#86868f}
+html[data-theme="dark"] .hours li{color:#e4e4ec}
+html[data-theme="dark"] .hours li span:last-child{color:#a5a5b0}
+html[data-theme="dark"] .wa-btn{background:#0e2a1a;color:#4ade80;border-color:#2c6a3e}
+html[data-theme="dark"] .wa-btn:hover{background:#123521}
 
-    const body = `
-SUPPORT REQUEST
-
-Name: ${form.name}
-Email: ${form.email}
-Category: ${form.category}
-Transaction / Request ID: ${form.reference || "Not provided"}
-
-Subject: ${form.subject}
-
-Message:
-${form.message}
+/* RESPONSIVE */
+@media(max-width:900px){
+  .hero{padding:64px 0 44px}
+  .channels{grid-template-columns:1fr}
+  .channel{border-right:0;border-bottom:1px solid #e6e6ea}
+  .channel:last-child{border-bottom:0}
+  .grid{grid-template-columns:1fr;gap:40px;padding:56px 0}
+  html[data-theme="dark"] .channel{border-color:#2c2c33}
+}
+@media(max-width:600px){
+  .hero{padding:48px 0 36px}
+  .row{grid-template-columns:1fr}
+  .cta-band{padding:32px 24px}
+}
 `;
 
-    const mailto = `mailto:support@taxflow.co.ke?subject=${encodeURIComponent(
-      `[TaxFlow Support] ${form.subject}`
-    )}&body=${encodeURIComponent(body)}`;
-
-    window.location.href = mailto;
-    setSubmitted(true);
-  }
-
-  const inputClass =
-    "w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-[#102943] outline-none transition placeholder:text-slate-400 focus:border-[#2864F0] focus:ring-2 focus:ring-blue-100";
-
-  const labelClass =
-    "mb-1.5 block text-sm font-medium text-[#102943]";
-
-  return (
-    <div className="rounded-lg border border-slate-800/15 bg-white p-6 sm:p-8">
-      <div className="border-b border-slate-100 pb-5">
-        <h3 className="text-xl font-semibold tracking-tight text-[#102943]">
-          Send us a message
-        </h3>
-        <p className="mt-2 text-sm leading-6 text-slate-600">
-          Complete the form below and tell us how we can assist you.
-        </p>
-      </div>
-
-      {submitted && (
-        <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm leading-6 text-emerald-800">
-          Your email application should open with your message prepared.
-          Please send the email to complete your enquiry.
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-        <div className="grid gap-5 sm:grid-cols-2">
-          <div>
-            <label htmlFor="name" className={labelClass}>
-              Full name *
-            </label>
-            <input
-              id="name"
-              required
-              autoComplete="name"
-              value={form.name}
-              onChange={(e) =>
-                setForm({ ...form, name: e.target.value })
-              }
-              placeholder="Your full name"
-              className={inputClass}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="email" className={labelClass}>
-              Email address *
-            </label>
-            <input
-              id="email"
-              type="email"
-              required
-              autoComplete="email"
-              value={form.email}
-              onChange={(e) =>
-                setForm({ ...form, email: e.target.value })
-              }
-              placeholder="you@example.com"
-              className={inputClass}
-            />
-          </div>
-        </div>
-
-        <div>
-          <label htmlFor="category" className={labelClass}>
-            Enquiry type *
-          </label>
-          <select
-            id="category"
-            required
-            value={form.category}
-            onChange={(e) =>
-              setForm({ ...form, category: e.target.value })
-            }
-            className={inputClass}
-          >
-            <option value="">Select an enquiry type</option>
-            {categories.map((category) => (
-              <option key={category} value={category}>
-                {category}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="reference" className={labelClass}>
-            Transaction or request ID{" "}
-            <span className="font-normal text-slate-400">
-              (Optional)
-            </span>
-          </label>
-          <input
-            id="reference"
-            value={form.reference}
-            onChange={(e) =>
-              setForm({ ...form, reference: e.target.value })
-            }
-            placeholder="Enter your reference ID if available"
-            className={inputClass}
-          />
-        </div>
-
-        <div>
-          <label htmlFor="subject" className={labelClass}>
-            Subject *
-          </label>
-          <input
-            id="subject"
-            required
-            value={form.subject}
-            onChange={(e) =>
-              setForm({ ...form, subject: e.target.value })
-            }
-            placeholder="Briefly describe your enquiry"
-            className={inputClass}
-          />
-        </div>
-
-        <div>
-          <label htmlFor="message" className={labelClass}>
-            Your message *
-          </label>
-          <textarea
-            id="message"
-            required
-            rows={5}
-            value={form.message}
-            onChange={(e) =>
-              setForm({ ...form, message: e.target.value })
-            }
-            placeholder="Tell us how we can help..."
-            className={`${inputClass} resize-y`}
-          />
-        </div>
-
-        <button
-          type="submit"
-          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#102943] px-6 py-3 text-sm font-medium text-white transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2864F0] focus-visible:ring-offset-2"
-        >
-          Submit enquiry
-          <ArrowRight size={16} />
-        </button>
-
-        <p className="text-xs leading-5 text-slate-400">
-          Please do not include passwords, OTPs, M-Pesa PINs or other
-          confidential authentication details.
-        </p>
-      </form>
-    </div>
-  );
-}
-
 export default function ContactPage() {
+  const [topic, setTopic] = useState("General support");
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true);
+    // Replace with a real POST to your backend.
+    setTimeout(() => {
+      setBusy(false);
+      setSent(true);
+    }, 600);
+  };
+
   return (
-    <>
-      <Navbar />
+    <div className={`tf ${inter.className}`}>
+      <title>Contact – Taxflow | Support, billing, privacy and WhatsApp</title>
+      <meta
+        name="description"
+        content="Contact Taxflow: WhatsApp +254 184 790476, support@taxflow.co.ke, billing@taxflow.co.ke, privacy@taxflow.co.ke."
+      />
+      <style dangerouslySetInnerHTML={{ __html: css }} />
 
-      <main className="min-h-screen bg-white text-[#102943]">
-        {/* HERO — matched to blog typography & spacing */}
-        <section className="border-b border-slate-100 bg-[#FAFBFD]">
-          <div className={`${container} py-8 sm:py-10`}>
-            <h1 className="max-w-4xl text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
-              <span className="block text-[#102943]">
-                We&apos;re here to help.
-              </span>
-              <span className="block text-slate-400">
-                Contact the right team.
-              </span>
-              <span className="block text-slate-400">
-                We&apos;d love to hear from you.
-              </span>
-            </h1>
-          </div>
-        </section>
+      <Header />
 
-        {/* CONTACT CHANNELS */}
-        <section id="contact-options" className="scroll-mt-24 pt-6 pb-12 sm:pt-8 sm:pb-16">
-          <div className={container}>
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {contacts.map((contact) => (
-                <ContactCard key={contact.title} {...contact} />
-              ))}
+      <main className="w">
+        {/* HERO */}
+        <section className="hero">
+          <span className="eyebrow">Contact</span>
+          <h1>
+            Talk to a human. <em>We reply fast.</em>
+          </h1>
+          <p className="hero-lead">
+            Whether it’s a filing question, a billing receipt, or a data protection request —
+            choose the channel that fits and we’ll route your message to the right team.
+          </p>
+
+          <div className="notice" role="note" aria-label="Taxflow is not KRA">
+            <span className="notice-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 8v5M12 16h.01M12 3a9 9 0 100 18 9 9 0 000-18z" />
+              </svg>
+            </span>
+            <div className="notice-body">
+              <b>Taxflow is not KRA.</b> Official KRA services and iTax support live at{" "}
+              <a
+                href="https://itax.kra.go.ke"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ fontWeight: 600, textDecoration: "underline" }}
+              >
+                itax.kra.go.ke
+              </a>
+              . Taxflow is an independent platform that helps you use those services more easily.
             </div>
           </div>
         </section>
 
-        {/* WHATSAPP */}
-        <section className="pb-12 sm:pb-16">
-          <div className={container}>
-            <div className="relative overflow-hidden rounded-lg bg-[#102943] p-7 sm:p-10">
-              <div
-                aria-hidden
-                className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-[#2864F0]/20 blur-3xl"
-              />
-
-              <div className="relative flex flex-col justify-between gap-8 md:flex-row md:items-center">
-                <div className="max-w-xl">
-                  <div className="flex items-center gap-2.5 text-[#20CF72]">
-                    <MessageCircle size={18} />
-                    <p className="text-xs font-medium uppercase tracking-wider">
-                      WhatsApp & Instant Feedback
-                    </p>
-                  </div>
-
-                  <h2 className="mt-4 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-                    Prefer to speak with us directly?
-                  </h2>
-
-                  <p className="mt-3 text-sm leading-6 text-slate-300">
-                    Reach our team on WhatsApp for assistance, questions
-                    or feedback about TaxFlow.
-                  </p>
-
-                  <p className="mt-4 text-2xl font-semibold tracking-tight text-white">
-                    +254 184 790476
-                  </p>
-                </div>
-
-                <a
-                  href="https://wa.me/254184790476"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#20CF72] px-6 py-3 text-sm font-semibold text-[#102943] transition hover:bg-green-400"
-                >
-                  <MessageCircle size={17} />
-                  Chat on WhatsApp
-                  <ArrowUpRight size={16} />
-                </a>
-              </div>
+        {/* CHANNELS */}
+        <section className="channels" aria-label="Contact channels">
+          {channels.map((c) => (
+            <div key={c.email} className="channel">
+              <span className="channel-label">{c.label}</span>
+              <a href={c.href} className="email">
+                {c.email}
+              </a>
+              <p>{c.text}</p>
+              <small>{c.response}</small>
             </div>
-          </div>
+          ))}
         </section>
 
-        {/* SUPPORT TICKET */}
-        <section
-          id="support-ticket"
-          className="scroll-mt-20 border-t border-slate-100 bg-[#FAFBFD] py-12 sm:py-16"
-        >
-          <div className={`${container} grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16`}>
-            <div className="lg:sticky lg:top-24 lg:self-start">
-              <h2 className="text-2xl font-semibold leading-tight tracking-tight text-[#102943] sm:text-3xl">
-                How can we assist you?
-              </h2>
-
-              <p className={`mt-4 ${body}`}>
-                If you need help with a TaxFlow service or have
-                encountered a problem, send us a message with the
-                relevant details.
+        {/* FORM + SIDE */}
+        <section className="grid">
+          <div>
+            <div className="form-head">
+              <h2>Send us a message</h2>
+              <p>
+                Pick a topic and tell us what you need. We’ll reply by email using the address you
+                provide.
               </p>
-
-              <p className={`mt-3 ${body}`}>
-                For payment or service-related enquiries, including
-                your transaction or request reference will help us
-                identify the issue.
-              </p>
-
-              <div className="mt-7 space-y-5">
-                <div className="flex gap-4">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#EEF3FF] text-[#2864F0]">
-                    <Ticket size={19} />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-semibold text-[#102943]">
-                      Support enquiries
-                    </h3>
-                    <p className="mt-1 text-sm leading-6 text-slate-600">
-                      Provide clear details so our team can understand
-                      your request.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex gap-4">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#EEF3FF] text-[#2864F0]">
-                    <ShieldCheck size={19} />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-semibold text-[#102943]">
-                      Information security
-                    </h3>
-                    <p className="mt-1 text-sm leading-6 text-slate-600">
-                      Never share passwords, OTPs or payment PINs
-                      through support messages.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-8 border-t border-slate-200 pt-6">
-                <p className="text-sm font-semibold text-[#102943]">
-                  Prefer email?
-                </p>
-                <a
-                  href="mailto:support@taxflow.co.ke"
-                  className="mt-2 inline-flex items-center gap-2 text-sm font-medium text-[#2864F0] hover:underline"
-                >
-                  support@taxflow.co.ke
-                  <ArrowUpRight size={15} />
-                </a>
-              </div>
             </div>
 
-            <SupportForm />
+            <form className="form" onSubmit={handleSubmit}>
+              <div className="row">
+                <div className="field">
+                  <label htmlFor="name">Name</label>
+                  <input id="name" name="name" type="text" required autoComplete="name" placeholder="Your name" />
+                </div>
+                <div className="field">
+                  <label htmlFor="email">Email</label>
+                  <input id="email" name="email" type="email" required autoComplete="email" placeholder="you@example.com" />
+                </div>
+              </div>
+
+              <div className="field">
+                <label htmlFor="topic">Topic</label>
+                <select id="topic" name="topic" value={topic} onChange={(e) => setTopic(e.target.value)}>
+                  {topics.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {topic === "Billing" && (
+                <div className="field">
+                  <label htmlFor="invoice">Invoice or workspace ID (optional)</label>
+                  <input id="invoice" name="invoice" type="text" placeholder="e.g. INV-2027-0142" />
+                </div>
+              )}
+
+              {topic === "Data protection & privacy" && (
+                <div className="field">
+                  <label htmlFor="pin">KRA PIN (optional)</label>
+                  <input id="pin" name="pin" type="text" placeholder="e.g. A123456789Z" />
+                </div>
+              )}
+
+              <div className="field">
+                <label htmlFor="message">Message</label>
+                <textarea id="message" name="message" required placeholder="Tell us what happened, what you need, and any deadlines involved." />
+              </div>
+
+              <button className="submit" type="submit" disabled={busy}>
+                {busy ? "Sending…" : "Send message"}
+              </button>
+
+              <p className={`form-status ${sent ? "" : "empty"}`} role="status" aria-live="polite">
+                {sent ? "Thanks — your message has been sent. We’ll reply by email." : ""}
+              </p>
+            </form>
           </div>
+
+          <aside className="side">
+            <div className="side-card">
+              <h3>WhatsApp</h3>
+              <p>
+                Fastest for short questions and filing status checks. Send a message and we’ll
+                reply during support hours.
+              </p>
+              <a
+                href="https://wa.me/254184790476"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="wa-btn"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M21 11.5a8.5 8.5 0 01-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1121 11.5z" />
+                  <path d="M8.5 9.5c.5 3 2.5 5 5.5 5.5l1-1 2 1c-.5 1.5-2 2-3.5 1.5-3-1-5.5-3.5-6.5-6.5-.5-1.5 0-3 1.5-3.5l1 2-1 1z" />
+                </svg>
+                +254 184 790476
+              </a>
+            </div>
+
+            <div className="side-card">
+              <h3>Support hours</h3>
+              <ul className="hours">
+                <li>
+                  <span>Monday – Friday</span>
+                  <span>8:00 – 18:00 EAT</span>
+                </li>
+                <li>
+                  <span>Saturday</span>
+                  <span>9:00 – 13:00 EAT</span>
+                </li>
+                <li>
+                  <span>Sunday</span>
+                  <span>Closed</span>
+                </li>
+              </ul>
+            </div>
+
+            <div className="side-card">
+              <h3>Data protection</h3>
+              <p>
+                For data access, correction, deletion, or to unlink a KRA PIN, email{" "}
+                <a
+                  href="mailto:privacy@taxflow.co.ke"
+                  style={{ fontWeight: 600, textDecoration: "underline" }}
+                >
+                  privacy@taxflow.co.ke
+                </a>
+                .
+              </p>
+            </div>
+          </aside>
         </section>
 
-        {/* FINAL CONTACT CTA */}
-        <section className="py-12 sm:py-16">
-          <div className={`${container} text-center`}>
-            <h2 className="text-2xl font-semibold tracking-tight text-[#102943] sm:text-3xl">
-              We would love to hear from you.
-            </h2>
-
-            <p className={`mx-auto mt-3 max-w-xl ${body}`}>
-              Your questions and feedback help us continue improving
-              the TaxFlow experience.
-            </p>
-
-            <a
-              href="mailto:support@taxflow.co.ke"
-              className="mt-6 inline-flex items-center gap-2 rounded-lg bg-[#102943] px-6 py-3 text-sm font-medium text-white transition hover:bg-slate-700"
-            >
-              Email our team
-              <ArrowRight size={16} />
+        {/* CTA */}
+        <div className="cta-band">
+          <div>
+            <h2>Prefer to start on your own?</h2>
+            <p>Use the free KRA tools or automate your first filing at taxflow.co.ke.</p>
+          </div>
+          <div className="cta-row">
+            <a href="https://taxflow.co.ke" className="cta-link">
+              Go to Taxflow
             </a>
+            <Link href="/blog" className="cta-link ghost">
+              Read the blog
+            </Link>
           </div>
-        </section>
-
-        {/* FOOTER */}
-        <footer className="bg-[#102943] text-white">
-          <div className={`${container} py-12 lg:py-14`}>
-            <div className="grid gap-10 border-b border-white/10 pb-10 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1.2fr] lg:gap-12">
-              <div>
-                <Link href="/" className="inline-flex items-center gap-2.5">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#2864F0] text-lg font-semibold text-white">
-                    T
-                  </span>
-                  <span className="text-xl font-semibold tracking-tight text-white">
-                    TaxFlow
-                  </span>
-                </Link>
-
-                <p className="mt-5 max-w-xs text-sm leading-6 text-slate-300">
-                  Simplifying tax-related processes through technology,
-                  automation and accessible digital services.
-                </p>
-
-                <a
-                  href="https://xecodevelopers.co.ke"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-blue-300 transition hover:text-white"
-                >
-                  Developed by Xeco Developers
-                  <ArrowUpRight size={14} />
-                </a>
-              </div>
-
-              <div>
-                <h3 className="text-sm font-semibold text-white">
-                  Quick Links
-                </h3>
-
-                <ul className="mt-5 space-y-3 text-sm text-slate-300">
-                  <li>
-                    <Link href="/" className="transition hover:text-white">
-                      Home
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/about" className="transition hover:text-white">
-                      About TaxFlow
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/services" className="transition hover:text-white">
-                      Our Services
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/contact" className="transition hover:text-white">
-                      Contact Us
-                    </Link>
-                  </li>
-                </ul>
-              </div>
-
-              <div>
-                <h3 className="text-sm font-semibold text-white">
-                  Support
-                </h3>
-
-                <ul className="mt-5 space-y-3 text-sm text-slate-300">
-                  <li>
-                    <a href="mailto:support@taxflow.co.ke" className="transition hover:text-white">
-                      General Support
-                    </a>
-                  </li>
-                  <li>
-                    <a href="mailto:billing@taxflow.co.ke" className="transition hover:text-white">
-                      Billing Enquiries
-                    </a>
-                  </li>
-                  <li>
-                    <a href="mailto:privacy@taxflow.co.ke" className="transition hover:text-white">
-                      Privacy & Data
-                    </a>
-                  </li>
-                  <li>
-                    <a href="https://wa.me/254184790476" target="_blank" rel="noopener noreferrer" className="transition hover:text-white">
-                      WhatsApp Support
-                    </a>
-                  </li>
-                </ul>
-              </div>
-
-              <div>
-                <h3 className="text-sm font-semibold text-white">
-                  Get in Touch
-                </h3>
-
-                <div className="mt-5 space-y-4 text-sm text-slate-300">
-                  <a
-                    href="mailto:support@taxflow.co.ke"
-                    className="flex items-start gap-3 transition hover:text-white"
-                  >
-                    <Mail size={17} className="mt-0.5 shrink-0 text-blue-300" />
-                    support@taxflow.co.ke
-                  </a>
-
-                  <a
-                    href="mailto:billing@taxflow.co.ke"
-                    className="flex items-start gap-3 transition hover:text-white"
-                  >
-                    <CreditCard size={17} className="mt-0.5 shrink-0 text-blue-300" />
-                    billing@taxflow.co.ke
-                  </a>
-
-                  <a
-                    href="https://wa.me/254184790476"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-start gap-3 transition hover:text-white"
-                  >
-                    <MessageCircle size={17} className="mt-0.5 shrink-0 text-[#20CF72]" />
-                    +254 184 790476
-                  </a>
-
-                  <div className="flex items-start gap-3">
-                    <MapPin size={17} className="mt-0.5 shrink-0 text-blue-300" />
-                    Kenya
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-5 pt-7 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs leading-6 text-slate-400">
-                © {new Date().getFullYear()} TaxFlow. All rights reserved.
-              </p>
-
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-xs text-slate-400">
-                <Link href="/privacy" className="transition hover:text-white">
-                  Privacy Policy
-                </Link>
-
-                <Link href="/terms" className="transition hover:text-white">
-                  Terms of Service
-                </Link>
-
-                <Link href="/contact" className="transition hover:text-white">
-                  Contact
-                </Link>
-              </div>
-            </div>
-          </div>
-        </footer>
+        </div>
       </main>
-    </>
+
+      <Footer />
+    </div>
   );
 }
